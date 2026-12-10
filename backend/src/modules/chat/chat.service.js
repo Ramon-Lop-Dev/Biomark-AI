@@ -38,6 +38,7 @@ const enviarMensaje = async (usuarioId, message, sessionId, latitude, longitude)
   // Se guarda el mensaje del usuario ANTES de llamar al AI Service: si
   // el AI Service falla o tarda, el mensaje ya quedó a salvo.
   const { error: errorMsgUsuario } = await chatRepo.crearMensaje({
+      usuarioId,
     sesionChatId: sesionId,
     emisor: 'USUARIO',
     mensaje: message,
@@ -72,6 +73,7 @@ const enviarMensaje = async (usuarioId, message, sessionId, latitude, longitude)
     const nivelRiesgo = mapearNivelRiesgo(risk_level);
 
     const { data: mensajeAsistente, error: errorMsgAsistente } = await chatRepo.crearMensaje({
+      usuarioId,
       sesionChatId: sesionId,
       emisor: 'ASISTENTE',
       mensaje: reply,

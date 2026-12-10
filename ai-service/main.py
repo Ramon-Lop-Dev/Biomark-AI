@@ -13,6 +13,7 @@ import base64
 import json
 import os
 import tempfile
+import threading
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import Response
@@ -46,7 +47,12 @@ gis_supabase: Client = create_client(
 
 # --- RAG ---
 retriever = RagRetriever(supabase)
-retriever.sincronizar_y_indexar_bucket()
+rag_thread = threading.Thread(
+    target=retriever.sincronizar_y_indexar_bucket,
+    name="biomark-rag-sync",
+    daemon=True,
+)
+rag_thread.start()
 
 # --- Proveedor principal + generador + servicio clínico compartido ---
 if AI_PROVIDER == "huggingface":
