@@ -4,9 +4,14 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 class AppConfig {
   AppConfig._();
 
+  static const bool mvpMode = bool.fromEnvironment(
+    'BIOMARK_MVP_MODE',
+    defaultValue: true,
+  );
+
   static const String apiUrl = String.fromEnvironment(
     'BIOMARK_API_URL',
-    defaultValue: 'https://biomark-api.duckdns.org',
+    defaultValue: 'http://localhost:3000',
   );
 
   static String get cartoApiKey {

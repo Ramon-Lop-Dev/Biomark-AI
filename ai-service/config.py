@@ -31,6 +31,20 @@ except ImportError:
 AI_SERVICE_INTERNAL_KEY = os.getenv("AI_SERVICE_INTERNAL_KEY")
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+GIS_SUPABASE_URL = os.getenv("GIS_SUPABASE_URL", SUPABASE_URL)
+GIS_SUPABASE_SERVICE_ROLE_KEY = os.getenv(
+    "GIS_SUPABASE_SERVICE_ROLE_KEY", SUPABASE_SERVICE_ROLE_KEY
+)
+AI_PROVIDER = os.getenv("AI_PROVIDER", "openai").strip().lower()
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+OPENAI_CHAT_MODEL = os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini")
+OPENAI_TRANSCRIPTION_MODEL = os.getenv("OPENAI_TRANSCRIPTION_MODEL", "whisper-1")
+OPENAI_TTS_MODEL = os.getenv("OPENAI_TTS_MODEL", "tts-1")
+OPENAI_TTS_VOICE = os.getenv("OPENAI_TTS_VOICE", "alloy")
+OPENAI_MAX_OUTPUT_TOKENS = int(os.getenv("OPENAI_MAX_OUTPUT_TOKENS", "320"))
+
+if AI_PROVIDER not in {"huggingface", "openai"}:
+    raise RuntimeError("AI_PROVIDER debe ser 'huggingface' u 'openai'.")
 
 if os.getenv("TESTING") != "1":
     _faltantes = [
@@ -39,6 +53,11 @@ if os.getenv("TESTING") != "1":
             ("AI_SERVICE_INTERNAL_KEY", AI_SERVICE_INTERNAL_KEY),
             ("SUPABASE_URL", SUPABASE_URL),
             ("SUPABASE_SERVICE_ROLE_KEY", SUPABASE_SERVICE_ROLE_KEY),
+            *(
+                [("OPENAI_API_KEY", OPENAI_API_KEY)]
+                if AI_PROVIDER == "openai"
+                else []
+            ),
         ]
         if not valor
     ]
@@ -63,7 +82,7 @@ UMBRAL_RELEVANCIA = float(os.getenv("UMBRAL_RELEVANCIA", "0.75"))
 # de Supabase (Storage) que este valor coincida con guion vs. guion_bajo,
 # porque un nombre incorrecto falla en silencio (el RAG queda vacío sin
 # ningun error visible).
-SUPABASE_BUCKET_MINSA = os.getenv("SUPABASE_BUCKET_MINSA", "documentos-minsa")
+SUPABASE_BUCKET_MINSA = os.getenv("SUPABASE_BUCKET_MINSA", "minsa-pdf-v2")
 
 # --- Dispositivo de inferencia ---
 # Detecta GPU automáticamente si existe (Colab hoy, VPS/RunPod con GPU mañana);

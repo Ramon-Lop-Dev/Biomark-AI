@@ -67,7 +67,8 @@ class _AppShellState extends State<AppShell> {
     bool focusEvents = false,
     String? highlightTitle,
   }) {
-    final isStaff = AuthSession.instance.isAdmin ||
+    final isStaff =
+        AuthSession.instance.isAdmin ||
         AuthSession.instance.isPromoter ||
         AuthSession.instance.isHealthWorker;
     setState(() {
@@ -76,7 +77,7 @@ class _AppShellState extends State<AppShell> {
       _gisFocusEvents = focusEvents;
       _gisHighlightTitle = highlightTitle;
       _gisKeyCounter++;
-      _navIndex = isStaff ? 1 : 2;
+      _navIndex = AppConfig.mvpMode ? 2 : (isStaff ? 1 : 2);
     });
   }
 
@@ -132,6 +133,14 @@ class _AppShellState extends State<AppShell> {
   }
 
   void _handleNavTap(int index) {
+    if (AppConfig.mvpMode && (index == 1 || index == 3)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Esta función estará disponible próximamente.'),
+        ),
+      );
+      return;
+    }
     if (index == 4) {
       _openProfile();
       return;
@@ -166,20 +175,36 @@ class _AppShellState extends State<AppShell> {
     );
 
     final List<Widget> pages;
-    if (isAdmin) {
+    if (AppConfig.mvpMode) {
       pages = <Widget>[
-        AdminDashboardScreen(
+        _MvpHomeScreen(
+          onOpenChat: _openChat,
           onOpenMap: () => _navigateToMap(),
         ),
+        const _PlaceholderBody(
+          title: 'Próximamente',
+          icon: Icons.hourglass_empty_rounded,
+        ),
+        mapWidget,
+        const _PlaceholderBody(
+          title: 'Próximamente',
+          icon: Icons.hourglass_empty_rounded,
+        ),
+        const _PlaceholderBody(
+          title: 'Cuenta',
+          icon: Icons.person_outline_rounded,
+        ),
+      ];
+    } else if (isAdmin) {
+      pages = <Widget>[
+        AdminDashboardScreen(onOpenMap: () => _navigateToMap()),
         mapWidget,
         const PromoterEventsScreen(),
         const PromoterReportsScreen(),
       ];
     } else if (isFieldStaff) {
       pages = <Widget>[
-        PromoterDashboardScreen(
-          onOpenMap: () => _navigateToMap(),
-        ),
+        PromoterDashboardScreen(onOpenMap: () => _navigateToMap()),
         mapWidget,
         const PromoterEventsScreen(),
         const PromoterReportsScreen(),
@@ -234,7 +259,7 @@ class _AppShellState extends State<AppShell> {
         ),
       ),
       bottomNavigationBar: _buildBottomNav(),
-      floatingActionButton: !isStaff && _navIndex == 3
+      floatingActionButton: !AppConfig.mvpMode && !isStaff && _navIndex == 3
           ? _buildAddReminderFAB()
           : !isStaff && _navIndex == 1
           ? _buildAddEvolutionFAB()
@@ -381,76 +406,76 @@ class _AppShellState extends State<AppShell> {
             width: isWide ? 620 : double.infinity,
             height: 96,
             child: Stack(
-            alignment: Alignment.topCenter,
-            children: [
-              Positioned(
-                left: isWide ? 20 : 18,
-                right: isWide ? 20 : 18,
-                top: 28,
-                bottom: 8,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).cardColor,
-                    borderRadius: BorderRadius.circular(32),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: .08),
-                        blurRadius: 12,
-                        offset: const Offset(4, 6),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(child: _navItem(0)),
-                      Expanded(child: _navItem(1)),
-                      const SizedBox(width: 62),
-                      Expanded(child: _navItem(2)),
-                      Expanded(child: _navItem(3)),
-                    ],
+              alignment: Alignment.topCenter,
+              children: [
+                Positioned(
+                  left: isWide ? 20 : 18,
+                  right: isWide ? 20 : 18,
+                  top: 28,
+                  bottom: 8,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).cardColor,
+                      borderRadius: BorderRadius.circular(32),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: .08),
+                          blurRadius: 12,
+                          offset: const Offset(4, 6),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(child: _navItem(0)),
+                        Expanded(child: _navItem(1)),
+                        const SizedBox(width: 62),
+                        Expanded(child: _navItem(2)),
+                        Expanded(child: _navItem(3)),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              Positioned(
-                top: 0,
-                child: Semantics(
-                  label: 'Abrir asistente de salud Biomark AI',
-                  button: true,
-                  child: GestureDetector(
-                    onTap: _openChat,
-                    child: Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF46AB39), Color(0xFF006E03)],
-                        ),
-                        border: Border.all(
-                          color: Theme.of(context).scaffoldBackgroundColor,
-                          width: 4,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: BiomarkColors.green.withValues(alpha: .45),
-                            blurRadius: 16,
-                            offset: const Offset(0, 6),
+                Positioned(
+                  top: 0,
+                  child: Semantics(
+                    label: 'Abrir asistente de salud Biomark AI',
+                    button: true,
+                    child: GestureDetector(
+                      onTap: _openChat,
+                      child: Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF46AB39), Color(0xFF006E03)],
                           ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.chat_bubble_rounded,
-                        color: Colors.white,
-                        size: 26,
+                          border: Border.all(
+                            color: Theme.of(context).scaffoldBackgroundColor,
+                            width: 4,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: BiomarkColors.green.withValues(alpha: .45),
+                              blurRadius: 16,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.chat_bubble_rounded,
+                          color: Colors.white,
+                          size: 26,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -459,12 +484,21 @@ class _AppShellState extends State<AppShell> {
     final isAdmin = AuthSession.instance.isAdmin;
     final isFieldStaff =
         AuthSession.instance.isPromoter || AuthSession.instance.isHealthWorker;
-    final labels = isAdmin
-        ? _adminNavLabels
-        : (isFieldStaff ? _promoterNavLabels : _userNavLabels);
-    final icons = isAdmin
-        ? _adminNavIcons
-        : (isFieldStaff ? _promoterNavIcons : _userNavIcons);
+    final labels = AppConfig.mvpMode
+        ? const ['Inicio', 'Próximamente', 'Mapa', 'Próximamente']
+        : (isAdmin
+              ? _adminNavLabels
+              : (isFieldStaff ? _promoterNavLabels : _userNavLabels));
+    final icons = AppConfig.mvpMode
+        ? const [
+            Icons.home_rounded,
+            Icons.hourglass_empty_rounded,
+            Icons.location_on_rounded,
+            Icons.hourglass_empty_rounded,
+          ]
+        : (isAdmin
+              ? _adminNavIcons
+              : (isFieldStaff ? _promoterNavIcons : _userNavIcons));
     final selected = _navIndex == index;
     return Semantics(
       label: '${labels[index]}, pestaña ${index + 1} de ${labels.length}',
@@ -499,7 +533,9 @@ class _AppShellState extends State<AppShell> {
                             ? BiomarkColors.green
                             : Theme.of(context).colorScheme.onSurfaceVariant,
                         fontSize: 10.5,
-                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
                       ),
                     ),
                   ),
@@ -513,6 +549,121 @@ class _AppShellState extends State<AppShell> {
   }
 }
 
+class _MvpHomeScreen extends StatelessWidget {
+  const _MvpHomeScreen({required this.onOpenChat, required this.onOpenMap});
+
+  final VoidCallback onOpenChat;
+  final VoidCallback onOpenMap;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = AuthSession.instance.userName?.trim();
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+      children: [
+        Text(
+          name == null || name.isEmpty
+              ? 'Bienvenido a Biomark AI'
+              : 'Hola, $name',
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+            color: BiomarkColors.blue,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Por ahora puedes consultar orientación preventiva y ubicar centros de salud.',
+          style: Theme.of(context).textTheme.bodyLarge,
+        ),
+        const SizedBox(height: 24),
+        _MvpActionCard(
+          icon: Icons.chat_rounded,
+          title: 'Orientación de salud',
+          subtitle: 'Continúa una entrevista por texto, voz o imagen.',
+          onTap: onOpenChat,
+        ),
+        const SizedBox(height: 12),
+        _MvpActionCard(
+          icon: Icons.map_rounded,
+          title: 'Mapa GIS',
+          subtitle: 'Explora centros de salud y servicios disponibles.',
+          onTap: onOpenMap,
+        ),
+        const SizedBox(height: 20),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: BiomarkColors.blue.withValues(alpha: .07),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.info_outline_rounded, color: BiomarkColors.blue),
+              SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Las demás herramientas están temporalmente deshabilitadas y aparecerán próximamente.',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MvpActionCard extends StatelessWidget {
+  const _MvpActionCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: BiomarkColors.green.withValues(alpha: .12),
+                foregroundColor: BiomarkColors.green,
+                child: Icon(icon),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(subtitle),
+                  ],
+                ),
+              ),
+              const Icon(Icons.arrow_forward_ios_rounded, size: 16),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _AddReminderModal extends StatefulWidget {
   const _AddReminderModal();
@@ -595,20 +746,21 @@ class _AddReminderModalState extends State<_AddReminderModal> {
 
     setState(() => _isSaving = true);
     try {
-      final newReminder = await RemindersService(
-        baseUrl: AppConfig.apiUrl,
-        accessToken: accessToken,
-      ).createReminder(
-        tipo: _selectedType,
-        titulo: title,
-        descripcion: _descriptionController.text.trim().isEmpty
-            ? null
-            : _descriptionController.text.trim(),
-        fechaRecordatorio: _selectedDate,
-        hora: _hourController.text,
-        frecuencia: _selectedFrecuencia,
-        avisoPrevio: _selectedAvisoPrevio,
-      );
+      final newReminder =
+          await RemindersService(
+            baseUrl: AppConfig.apiUrl,
+            accessToken: accessToken,
+          ).createReminder(
+            tipo: _selectedType,
+            titulo: title,
+            descripcion: _descriptionController.text.trim().isEmpty
+                ? null
+                : _descriptionController.text.trim(),
+            fechaRecordatorio: _selectedDate,
+            hora: _hourController.text,
+            frecuencia: _selectedFrecuencia,
+            avisoPrevio: _selectedAvisoPrevio,
+          );
       if (!mounted) return;
       Navigator.pop(context, newReminder);
     } on ReminderException catch (error) {
@@ -684,227 +836,248 @@ class _AddReminderModalState extends State<_AddReminderModal> {
                   ),
                 ],
               ),
-                const SizedBox(height: 20),
-                // Tipo de recordatorio
-                const Text(
-                  'Tipo de recordatorio',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                ),
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _buildTypeButton('MEDICAMENTO', Icons.medication_rounded),
-                      const SizedBox(width: 10),
-                      _buildTypeButton('CITA', Icons.medical_services_outlined),
-                      const SizedBox(width: 10),
-                      _buildTypeButton('VACUNA', Icons.vaccines_rounded),
-                      const SizedBox(width: 10),
-                      _buildTypeButton(
-                        'CONTROL',
-                        Icons.health_and_safety_outlined,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 20),
-                // Título
-                TextField(
-                  controller: _titleController,
-                  decoration: InputDecoration(
-                    labelText: 'Título *',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                // Descripción
-                TextField(
-                  controller: _descriptionController,
-                  decoration: InputDecoration(
-                    labelText: 'Descripción',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                  ),
-                  maxLines: 2,
-                ),
-                const SizedBox(height: 16),
-                // Fecha
-                Row(
+              const SizedBox(height: 20),
+              // Tipo de recordatorio
+              const Text(
+                'Tipo de recordatorio',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
                   children: [
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () => _selectDate(context),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: Colors.grey),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.calendar_today_rounded,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  '${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () => _selectTime(context),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: Colors.grey),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.access_time_rounded, size: 18),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: TextField(
-                                  controller: _hourController,
-                                  enabled: false,
-                                  decoration: const InputDecoration(
-                                    border: InputBorder.none,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                    _buildTypeButton('MEDICAMENTO', Icons.medication_rounded),
+                    const SizedBox(width: 10),
+                    _buildTypeButton('CITA', Icons.medical_services_outlined),
+                    const SizedBox(width: 10),
+                    _buildTypeButton('VACUNA', Icons.vaccines_rounded),
+                    const SizedBox(width: 10),
+                    _buildTypeButton(
+                      'CONTROL',
+                      Icons.health_and_safety_outlined,
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
-                // Frecuencia
-                const Text(
-                  'Frecuencia de repetición',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                ),
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _buildFrequencyChip('UNA_VEZ', 'Una vez', Icons.looks_one_outlined),
-                      const SizedBox(width: 8),
-                      _buildFrequencyChip('HORARIA', 'Cada hora', Icons.hourglass_bottom_rounded),
-                      const SizedBox(width: 8),
-                      _buildFrequencyChip('DIARIA', 'Diario', Icons.today_rounded),
-                      const SizedBox(width: 8),
-                      _buildFrequencyChip('SEMANAL', 'Semanal', Icons.date_range_rounded),
-                      const SizedBox(width: 8),
-                      _buildFrequencyChip('QUINCENAL', 'Quincenal (15 días)', Icons.calendar_view_week_rounded),
-                      const SizedBox(width: 8),
-                      _buildFrequencyChip('MENSUAL', 'Mensual', Icons.calendar_month_rounded),
-                    ],
+              ),
+              const SizedBox(height: 20),
+              // Título
+              TextField(
+                controller: _titleController,
+                decoration: InputDecoration(
+                  labelText: 'Título *',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
                   ),
                 ),
-                const SizedBox(height: 18),
-                // Aviso previo
-                const Text(
-                  'Aviso previo',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                ),
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _buildAvisoPrevioChip(
-                        'AL_MOMENTO',
-                        'A la hora exacta',
-                        Icons.notifications_active_outlined,
-                      ),
-                      const SizedBox(width: 8),
-                      _buildAvisoPrevioChip(
-                        '1_HORA_ANTES',
-                        '1 hora antes',
-                        Icons.schedule_rounded,
-                      ),
-                      const SizedBox(width: 8),
-                      _buildAvisoPrevioChip(
-                        '1_DIA_ANTES',
-                        '1 día antes',
-                        Icons.event_available_rounded,
-                      ),
-                      const SizedBox(width: 8),
-                      _buildAvisoPrevioChip(
-                        '2_DIAS_ANTES',
-                        '2 días antes',
-                        Icons.calendar_today_rounded,
-                      ),
-                    ],
+              ),
+              const SizedBox(height: 16),
+              // Descripción
+              TextField(
+                controller: _descriptionController,
+                decoration: InputDecoration(
+                  labelText: 'Descripción',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
                   ),
                 ),
-                const SizedBox(height: 24),
-                // Botón crear
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: BiomarkColors.green,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                maxLines: 2,
+              ),
+              const SizedBox(height: 16),
+              // Fecha
+              Row(
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => _selectDate(context),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: Colors.grey),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.calendar_today_rounded, size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    onPressed: _isSaving ? null : _createReminder,
-                    child: _isSaving
-                        ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Text(
-                            'Crear Recordatorio',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
                   ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => _selectTime(context),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: Colors.grey),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.access_time_rounded, size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _hourController,
+                                enabled: false,
+                                decoration: const InputDecoration(
+                                  border: InputBorder.none,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              // Frecuencia
+              const Text(
+                'Frecuencia de repetición',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _buildFrequencyChip(
+                      'UNA_VEZ',
+                      'Una vez',
+                      Icons.looks_one_outlined,
+                    ),
+                    const SizedBox(width: 8),
+                    _buildFrequencyChip(
+                      'HORARIA',
+                      'Cada hora',
+                      Icons.hourglass_bottom_rounded,
+                    ),
+                    const SizedBox(width: 8),
+                    _buildFrequencyChip(
+                      'DIARIA',
+                      'Diario',
+                      Icons.today_rounded,
+                    ),
+                    const SizedBox(width: 8),
+                    _buildFrequencyChip(
+                      'SEMANAL',
+                      'Semanal',
+                      Icons.date_range_rounded,
+                    ),
+                    const SizedBox(width: 8),
+                    _buildFrequencyChip(
+                      'QUINCENAL',
+                      'Quincenal (15 días)',
+                      Icons.calendar_view_week_rounded,
+                    ),
+                    const SizedBox(width: 8),
+                    _buildFrequencyChip(
+                      'MENSUAL',
+                      'Mensual',
+                      Icons.calendar_month_rounded,
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 18),
+              // Aviso previo
+              const Text(
+                'Aviso previo',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _buildAvisoPrevioChip(
+                      'AL_MOMENTO',
+                      'A la hora exacta',
+                      Icons.notifications_active_outlined,
+                    ),
+                    const SizedBox(width: 8),
+                    _buildAvisoPrevioChip(
+                      '1_HORA_ANTES',
+                      '1 hora antes',
+                      Icons.schedule_rounded,
+                    ),
+                    const SizedBox(width: 8),
+                    _buildAvisoPrevioChip(
+                      '1_DIA_ANTES',
+                      '1 día antes',
+                      Icons.event_available_rounded,
+                    ),
+                    const SizedBox(width: 8),
+                    _buildAvisoPrevioChip(
+                      '2_DIAS_ANTES',
+                      '2 días antes',
+                      Icons.calendar_today_rounded,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              // Botón crear
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: BiomarkColors.green,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: _isSaving ? null : _createReminder,
+                  child: _isSaving
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text(
+                          'Crear Recordatorio',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                ),
+              ),
+            ],
           ),
         ),
-      );
+      ),
+    );
   }
 
   Widget _buildTypeButton(String type, IconData icon) {

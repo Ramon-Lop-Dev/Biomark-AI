@@ -13,14 +13,10 @@ igual sin que a main.py le importe cómo funciona cada uno por dentro:
 import io
 from typing import Dict, List, Optional, Tuple
 
-import joblib
 import numpy as np
-import tensorflow as tf
-from huggingface_hub import hf_hub_download
-from PIL import Image
-from tensorflow.keras.applications.mobilenet_v2 import preprocess_input
 
 from config import (
+    AI_PROVIDER,
     SKIN_MODEL_REPO,
     SKIN_MODEL_FILE,
     THROAT_MODEL_REPO,
@@ -47,6 +43,9 @@ class VisionModel:
     def predecir(self, imagen_bytes: bytes) -> Tuple[str, float]:
         if not self.disponible:
             raise RuntimeError(f"El modelo de '{self.nombre}' no está cargado en esta sesión.")
+
+        import tensorflow as tf
+        from PIL import Image
 
         imagen = Image.open(io.BytesIO(imagen_bytes)).convert("RGB").resize((224, 224))
         img_array = tf.keras.utils.img_to_array(imagen)
@@ -76,6 +75,9 @@ class ThroatModel:
         return self.extractor is not None and self.knn is not None
 
     def _preprocesar(self, imagen_bytes: bytes) -> np.ndarray:
+        from PIL import Image
+        from tensorflow.keras.applications.mobilenet_v2 import preprocess_input
+
         imagen = Image.open(io.BytesIO(imagen_bytes)).convert("RGB").resize((224, 224))
         img_array = np.array(imagen)
         img_array = preprocess_input(img_array)
@@ -111,12 +113,16 @@ class VisionService:
             "piel": VisionModel("piel", CLASES_PIEL),
             "garganta": ThroatModel(CLASES_GARGANTA),
         }
-        self._cargar_piel()
-        self._cargar_garganta()
+        if AI_PROVIDER != "openai":
+            self._cargar_piel()
+            self._cargar_garganta()
 
     def _cargar_piel(self) -> None:
         modelo = self.modelos["piel"]
         try:
+            import tensorflow as tf
+            from huggingface_hub import hf_hub_download
+
             ruta = hf_hub_download(repo_id=SKIN_MODEL_REPO, filename=SKIN_MODEL_FILE)
             modelo.modelo = tf.keras.models.load_model(ruta)
             print("[Vision] Modelo de dermatología cargado correctamente.")
@@ -126,6 +132,10 @@ class VisionService:
     def _cargar_garganta(self) -> None:
         modelo = self.modelos["garganta"]
         try:
+            import joblib
+            import tensorflow as tf
+            from huggingface_hub import hf_hub_download
+
             ruta_extractor = hf_hub_download(
                 repo_id=THROAT_MODEL_REPO, filename=THROAT_EXTRACTOR_FILE, repo_type="space"
             )

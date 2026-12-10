@@ -26,7 +26,7 @@ class ClinicalService:
         self.retriever = retriever
         self.generator = generator
 
-    def responder(self, mensaje_usuario: str, medical_context=None, conversation_history=None) -> Tuple[str, str, List[str]]:
+    def responder(self, mensaje_usuario: str, medical_context=None, conversation_history=None, image_data_url=None) -> Tuple[str, str, List[str]]:
         """Retorna (respuesta, risk_level, fuentes) para cualquier mensaje
         de texto, sin importar si el mensaje se originó como texto, como
         transcripción de audio, o como descripción de un hallazgo visual."""
@@ -54,6 +54,7 @@ class ClinicalService:
                 contexto,
                 medical_context,
                 conversation_history,
+                image_data_url,
             )
         except Exception as e:
             # Nunca dejar que un error de generación tumbe la petición con un
