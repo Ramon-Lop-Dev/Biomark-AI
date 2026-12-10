@@ -36,6 +36,10 @@ GIS_SUPABASE_SERVICE_ROLE_KEY = os.getenv(
     "GIS_SUPABASE_SERVICE_ROLE_KEY", SUPABASE_SERVICE_ROLE_KEY
 )
 AI_PROVIDER = os.getenv("AI_PROVIDER", "openai").strip().lower()
+GIS_DB_SCHEMA_VERSION = os.getenv(
+    "GIS_DB_SCHEMA_VERSION",
+    os.getenv("DB_SCHEMA_VERSION", "v1"),
+).strip().lower()
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 OPENAI_CHAT_MODEL = os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini")
 OPENAI_TRANSCRIPTION_MODEL = os.getenv("OPENAI_TRANSCRIPTION_MODEL", "whisper-1")

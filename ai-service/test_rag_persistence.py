@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from rag.retriever import RagRetriever
+from rag.retriever import RagRetriever, _titulo_visible_pdf
 
 
 class RagPersistenceTests(unittest.TestCase):
@@ -95,6 +95,7 @@ class RagPersistenceTests(unittest.TestCase):
                 "updated_at": "2026-08-15T00:00:00Z",
                 "size": 4096,
                 "chunks": 5,
+                "source_label": "Normativa MINSA No. 004",
             }
         }
 
@@ -205,6 +206,7 @@ class RagPersistenceTests(unittest.TestCase):
         retriever.collection = MagicMock()
         retriever.embedder = MagicMock()
         retriever.embedder.encode.return_value = [[0.1, 0.2]]
+        retriever.manifest = {}
 
         with patch("rag.retriever.RAG_DEPS_AVAILABLE", True), patch(
             "rag.retriever.PdfReader",
@@ -224,6 +226,64 @@ class RagPersistenceTests(unittest.TestCase):
         self.assertEqual(
             retriever.collection.upsert.call_args.kwargs["metadatas"][0]["source"],
             "Normativas/guia.pdf",
+        )
+
+    def test_fuente_con_hash_muestra_normativa_legible(self):
+        ruta = "MINSA-017/16174ca7d1d74ce55b8f9a45aba319710f111bb22fac6d6dd3fab12466b17867.pdf"
+        portada = "Ministerio de Salud\nNormativa No. 017 Guía para la Atención Clínica de las Enfermedades y Accidentes más comunes de la Infancia"
+
+        etiqueta = _titulo_visible_pdf(ruta, portada)
+
+        self.assertIn("Normativa No. 017", etiqueta)
+        self.assertIn("Guía para la Atención Clínica", etiqueta)
+        self.assertNotIn("16174ca7d1d74ce5", etiqueta)
+
+    def test_fuente_hash_antigua_no_se_expone_en_respuesta(self):
+        retriever = self.crear_retriever(MagicMock())
+        retriever.embedder = MagicMock()
+        retriever.embedder.encode.return_value.tolist.return_value = [0.1, 0.2]
+        retriever.collection = MagicMock()
+        retriever.collection.query.return_value = {
+            "documents": [["contenido MINSA suficientemente largo"]],
+            "distances": [[0.1]],
+            "ids": [["abc123_p1_c0"]],
+            "metadatas": [[{"source": "MINSA-017/16174ca7d1d74ce55b8f9a45aba319710f111bb22fac6d6dd3fab12466b17867.pdf"}]],
+        }
+        retriever.manifest = {}
+
+        _, fuentes = retriever.buscar_contexto_relevante("pregunta de salud")
+
+        self.assertEqual(fuentes, ["Normativa MINSA"])
+        self.assertNotIn("16174ca7d1d74ce5", str(fuentes))
+
+    def test_backfill_guarda_titulo_legible_en_chunks_existentes(self):
+        ruta = "MINSA-017/16174ca7d1d74ce55b8f9a45aba319710f111bb22fac6d6dd3fab12466b17867.pdf"
+        storage = MagicMock()
+        storage.download.return_value = b"pdf"
+        supabase = MagicMock()
+        supabase.storage.from_.return_value = storage
+        retriever = self.crear_retriever(supabase)
+        retriever.collection = MagicMock()
+        retriever.collection.get.return_value = {
+            "ids": ["chunk-1"],
+            "metadatas": [{"source": ruta, "page": 1, "chunk": 0}],
+        }
+        retriever.manifest = {ruta: {"chunks": 1}}
+
+        with patch(
+            "rag.retriever.PdfReader",
+            return_value=SimpleNamespace(
+                pages=[SimpleNamespace(extract_text=lambda: "Normativa No. 017 Guía para la Atención Clínica de la infancia")]
+            ),
+        ), patch("rag.retriever._MANIFEST_PATH", self.mock_manifest_path):
+            label = retriever._actualizar_etiqueta_fuente(ruta)
+
+        self.assertIn("Normativa No. 017", label)
+        self.assertNotIn("16174ca7d1d74ce5", label)
+        retriever.collection.update.assert_called_once()
+        self.assertEqual(
+            retriever.collection.update.call_args.kwargs["metadatas"][0]["source_label"],
+            label,
         )
 
 

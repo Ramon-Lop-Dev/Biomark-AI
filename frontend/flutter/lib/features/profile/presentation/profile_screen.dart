@@ -808,8 +808,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               onPressed: redeeming
                                   ? null
                                   : () async {
-                                      if (!formKey.currentState!.validate())
+                                      if (!formKey.currentState!.validate()) {
                                         return;
+                                      }
                                       setDialogState(() {
                                         redeeming = true;
                                         errorMsg = null;

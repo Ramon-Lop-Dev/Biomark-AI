@@ -14,6 +14,7 @@ import hashlib
 import io
 import json
 import os
+import re
 from datetime import datetime
 from typing import Optional
 
@@ -36,6 +37,30 @@ except ImportError:
 from config import UMBRAL_RELEVANCIA, SUPABASE_BUCKET_MINSA
 
 _MANIFEST_PATH = "./chroma_db/indexed_files.json"
+_HASHED_PDF_NAME = re.compile(r"^[0-9a-f]{32,64}\.pdf$", re.IGNORECASE)
+
+
+def _titulo_visible_pdf(nombre_archivo: str, texto_portada: str = "") -> str:
+    """Devuelve un título entendible y nunca revela nombres hash de Storage."""
+    lineas = [re.sub(r"\s+", " ", linea).strip(" -|\t") for linea in texto_portada.splitlines()]
+    lineas = [linea for linea in lineas if 12 <= len(linea) <= 150]
+
+    # Prioriza títulos normativos explícitos que aparezcan en la portada.
+    for linea in lineas[:16]:
+        if re.search(r"\b(normativa|gu[ií]a|manual|protocolo|modelo de salud|estrategia)\b", linea, re.IGNORECASE):
+            return linea[:140].rstrip(" .,:;-—")
+
+    basename = nombre_archivo.rsplit("/", 1)[-1]
+    if _HASHED_PDF_NAME.match(basename):
+        return "Normativa MINSA"
+
+    nombre = re.sub(r"\.pdf$", "", basename, flags=re.IGNORECASE)
+    nombre = re.sub(r"^\d{1,4}[-_ ]*", "", nombre)
+    nombre = re.sub(r"[_-]+", " ", nombre)
+    nombre = re.sub(r"\s+", " ", nombre).strip()
+    if not nombre or re.fullmatch(r"[0-9a-f]{24,64}", nombre, re.IGNORECASE):
+        return "Documento MINSA"
+    return nombre[:100]
 
 
 class RagRetriever:
@@ -136,6 +161,41 @@ class RagRetriever:
             ),
         }
 
+    def _actualizar_etiqueta_fuente(self, ruta_fuente: str) -> str:
+        """Backfill a public title on legacy chunks without re-embedding them."""
+        info = self.manifest.setdefault(ruta_fuente, {})
+        if info.get("source_label"):
+            return info["source_label"]
+
+        etiqueta = _titulo_visible_pdf(ruta_fuente)
+        try:
+            contenido_pdf = self.supabase.storage.from_(SUPABASE_BUCKET_MINSA).download(
+                ruta_fuente
+            )
+            reader = PdfReader(io.BytesIO(contenido_pdf))
+            portada = reader.pages[0].extract_text() if reader.pages else ""
+            etiqueta = _titulo_visible_pdf(ruta_fuente, portada or "")
+
+            existentes = self.collection.get(
+                where={"source": ruta_fuente},
+                include=["metadatas"],
+            )
+            ids = existentes.get("ids") or []
+            metadatos = existentes.get("metadatas") or []
+            if ids:
+                nuevos_metadatos = []
+                for metadata in metadatos:
+                    nuevo = dict(metadata or {})
+                    nuevo["source_label"] = etiqueta
+                    nuevos_metadatos.append(nuevo)
+                self.collection.update(ids=ids, metadatas=nuevos_metadatos)
+        except Exception as error:
+            print(f"[RAG] No se pudo actualizar el título público de un PDF: {error}")
+
+        info["source_label"] = etiqueta
+        self._guardar_manifiesto()
+        return etiqueta
+
     def sincronizar_y_indexar_bucket(self) -> None:
         """Descarga e indexa únicamente los PDFs nuevos o modificados del bucket,
         evitando re-descargar y re-vectorizar lo que ya está en ChromaDB."""
@@ -168,8 +228,9 @@ class RagRetriever:
 
                 if self._esta_indexado(nombre_archivo, updated_at, size):
                     chunks_previos = self.manifest.get(nombre_archivo, {}).get("chunks", "varios")
+                    self._actualizar_etiqueta_fuente(nombre_archivo)
                     print(
-                        f"[RAG] Documento ya indexado en ChromaDB: {nombre_archivo} "
+                        "[RAG] Documento ya indexado en ChromaDB "
                         f"({chunks_previos} fragmentos). Omitiendo re-descarga y re-vectorización."
                     )
                     self._sync_stats["skipped"] += 1
@@ -186,9 +247,12 @@ class RagRetriever:
                     metadatos = []
                     caracteres_extraidos = 0
                     prefijo_id = hashlib.sha256(nombre_archivo.encode("utf-8")).hexdigest()[:20]
+                    texto_portada = ""
 
                     for page_num, page in enumerate(reader.pages, start=1):
                         texto = (page.extract_text() or "").strip()
+                        if page_num == 1:
+                            texto_portada = texto
                         caracteres_extraidos += len(texto)
                         chunks = [texto[i:i + 500] for i in range(0, len(texto), 500)]
                         for chunk in chunks:
@@ -199,6 +263,7 @@ class RagRetriever:
                             ids.append(f"{prefijo_id}_p{page_num}_c{chunk_id}")
                             metadatos.append({
                                 "source": nombre_archivo,
+                                "source_label": _titulo_visible_pdf(nombre_archivo, texto_portada),
                                 "page": page_num,
                                 "chunk": chunk_id,
                             })
@@ -215,6 +280,7 @@ class RagRetriever:
                         ]
                     else:
                         embeddings = []
+                    titulo_visible = _titulo_visible_pdf(nombre_archivo, texto_portada)
 
                     # Sustituye chunks anteriores solo cuando la descarga,
                     # extracción y vectorización del PDF ya terminó bien.
@@ -234,6 +300,7 @@ class RagRetriever:
                         "updated_at": updated_at,
                         "size": size,
                         "chunks": len(documentos),
+                        "source_label": titulo_visible,
                         "text_chars": caracteres_extraidos,
                         "no_extractable_text": caracteres_extraidos == 0,
                         "no_indexable_chunks": not documentos,
@@ -281,11 +348,20 @@ class RagRetriever:
             if distancia <= UMBRAL_RELEVANCIA:
                 chunks_relevantes.append(resultados["documents"][0][i])
                 metadatos = resultados.get("metadatas", [[]])[0]
-                nombre_fuente = (
+                ruta_fuente = (
                     metadatos[i].get("source")
                     if i < len(metadatos) and metadatos[i]
                     else resultados["ids"][0][i].split("_p")[0]
                 )
+                nombre_fuente = (
+                    metadatos[i].get("source_label")
+                    if i < len(metadatos) and metadatos[i]
+                    else None
+                )
+                if not nombre_fuente:
+                    nombre_fuente = self.manifest.get(ruta_fuente, {}).get("source_label")
+                if not nombre_fuente:
+                    nombre_fuente = _titulo_visible_pdf(ruta_fuente)
                 if nombre_fuente not in fuentes_usadas:
                     fuentes_usadas.append(nombre_fuente)
 
