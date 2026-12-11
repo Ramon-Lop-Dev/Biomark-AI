@@ -2,10 +2,13 @@
 const visionRepo = require('./vision.repository');
 const AppError = require('../../utils/AppError');
 const auditService = require('../audit/audit.service');
+const chatService = require('../chat/chat.service');
+const chatRepo = require('../chat/chat.repository');
+const chatMediaRepo = require('../chat/chatMedia.repository');
 
 const TIPOS_VALIDOS = ['piel', 'garganta', 'receta', 'examen'];
 
-const analizarImagen = async (usuarioId, file, tipo) => {
+const analizarImagen = async (usuarioId, file, tipo, sessionId) => {
   if (!tipo || !TIPOS_VALIDOS.includes(tipo)) {
     throw new AppError(`El parámetro 'tipo' debe ser uno de: ${TIPOS_VALIDOS.join(', ')}`, 400);
   }
@@ -15,6 +18,7 @@ const analizarImagen = async (usuarioId, file, tipo) => {
   }
 
   try {
+    const sesionId = await chatService.resolverSesion(usuarioId, sessionId);
     const { data } = await visionRepo.postVision(file.buffer, file.originalname, file.mimetype, tipo);
     const resultadoClinico = {
       tipo_analisis: data.tipo_analisis,
@@ -33,6 +37,41 @@ const analizarImagen = async (usuarioId, file, tipo) => {
       risk_level,
       sources
     } = resultadoClinico;
+
+    const { data: mensajeUsuario, error: errorMensajeUsuario } = await chatRepo.crearMensaje({
+      usuarioId,
+      sesionChatId: sesionId,
+      emisor: 'USUARIO',
+      mensaje: `Imagen enviada para análisis: ${tipo}`,
+      nivelRiesgo: null
+    });
+    if (errorMensajeUsuario) {
+      console.error('[Vision] No se pudo registrar el mensaje visual:', errorMensajeUsuario.message);
+    } else if (mensajeUsuario) {
+      const { error: errorArchivo } = await chatMediaRepo.guardar({
+        usuarioId,
+        sesionId,
+        mensajeId: mensajeUsuario.id,
+        tipo: 'imagen',
+        mime: file.mimetype || 'image/jpeg',
+        buffer: file.buffer,
+        filename: file.originalname
+      });
+      if (errorArchivo) {
+        console.error('[Vision] No se pudo guardar la imagen del chat:', errorArchivo.message);
+      }
+    }
+
+    const { data: mensajeAsistente, error: errorMensajeAsistente } = await chatRepo.crearMensaje({
+      usuarioId,
+      sesionChatId: sesionId,
+      emisor: 'ASISTENTE',
+      mensaje: biomark_recommendation,
+      nivelRiesgo
+    });
+    if (errorMensajeAsistente) {
+      console.error('[Vision] No se pudo registrar la respuesta visual:', errorMensajeAsistente.message);
+    }
 
     // CORRECCIÓN: antes este resultado solo quedaba en registros_auditoria
     // (no consultable como parte del expediente clínico). Ahora se
@@ -86,6 +125,7 @@ const analizarImagen = async (usuarioId, file, tipo) => {
     });
 
     return {
+      session_id: sesionId,
       tipo_analisis,
       condicion_detectada,
       confidence_percentage,

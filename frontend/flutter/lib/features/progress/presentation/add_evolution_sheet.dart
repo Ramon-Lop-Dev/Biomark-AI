@@ -5,11 +5,17 @@ import '../data/progress_api.dart';
 class AddEvolutionSheet extends StatefulWidget {
   final ProgressApi progressApi;
   final VoidCallback onSaved;
+  final String? initialSymptom;
+  final String? initialStatus;
+  final int? initialIntensity;
 
   const AddEvolutionSheet({
     super.key,
     required this.progressApi,
     required this.onSaved,
+    this.initialSymptom,
+    this.initialStatus,
+    this.initialIntensity,
   });
 
   @override
@@ -26,8 +32,10 @@ class _AddEvolutionSheetState extends State<AddEvolutionSheet> {
   @override
   void initState() {
     super.initState();
-    _symptomController = TextEditingController();
+    _symptomController = TextEditingController(text: widget.initialSymptom ?? '');
     _notesController = TextEditingController();
+    _selectedStatus = widget.initialStatus ?? 'MEJORO';
+    _selectedIntensity = (widget.initialIntensity ?? 5).toDouble();
   }
 
   @override

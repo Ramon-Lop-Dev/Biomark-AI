@@ -86,11 +86,12 @@ class SurveyService {
         'consentimientoMedico': consent?['otorgado'] != false,
       };
       final prefs = await SharedPreferences.getInstance();
-      final localCompletado = prefs.getBool(prefKeyEntrevistaCompletada) == true;
       final serverCompletado = nested['entrevista_completada'] == true;
-      completado = localCompletado || serverCompletado || (age != null && nested['sexo'] != null);
-      if (completado && !localCompletado) {
+      completado = serverCompletado;
+      if (completado) {
         await prefs.setBool(prefKeyEntrevistaCompletada, true);
+      } else {
+        await prefs.remove(prefKeyEntrevistaCompletada);
       }
     } catch (_) {
       // La app conserva el estado local si el backend no está disponible.
@@ -228,11 +229,16 @@ class SurveyService {
   /// Punto único de entrada al chat: si el usuario ya completó la
   /// encuesta, va directo al chat. Si no, primero pasa por la encuesta
   /// y solo al terminarla llega al chat.
-  static Future<LatLng?> abrirChat(BuildContext context) {
+  static Future<LatLng?> abrirChat(
+    BuildContext context, {
+    VoidCallback? onRegisterProgress,
+  }) {
     if (completado) {
       return Navigator.push<LatLng>(
         context,
-        _FadeSlidePageRoute(builder: (_) => const ChatScreen()),
+        _FadeSlidePageRoute(
+          builder: (_) => ChatScreen(onRegisterProgress: onRegisterProgress),
+        ),
       );
     } else {
       return Navigator.push<LatLng>(

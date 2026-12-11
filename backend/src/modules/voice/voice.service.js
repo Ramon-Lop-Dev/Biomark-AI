@@ -5,6 +5,7 @@ const auditService = require('../audit/audit.service');
 const notificationsService = require('../notifications/notifications.service');
 const chatService = require('../chat/chat.service');
 const chatRepo = require('../chat/chat.repository');
+const chatMediaRepo = require('../chat/chatMedia.repository');
 const { mapearNivelRiesgo } = require('../../utils/nivelRiesgo');
 const { obtenerContextoClinico } = require('../medical/medicalContext.service');
 
@@ -48,7 +49,7 @@ const transcribirYResponder = async (usuarioId, file, sessionId) => {
     // audio (no hay texto crudo que guardar antes de llamar al AI
     // Service, a diferencia de chat.service.js, porque la transcripción
     // solo existe después de la respuesta del AI Service).
-    const { error: errorMsgUsuario } = await chatRepo.crearMensaje({
+    const { data: mensajeUsuario, error: errorMsgUsuario } = await chatRepo.crearMensaje({
       usuarioId,
       sesionChatId: sesionId,
       emisor: 'USUARIO',
@@ -72,6 +73,23 @@ const transcribirYResponder = async (usuarioId, file, sessionId) => {
       console.error('[Voice] No se pudo persistir la respuesta del asistente:', errorMsgAsistente.message);
     }
 
+    if (errorMsgUsuario || !mensajeUsuario) {
+      console.error('[Voice] No se pudo adjuntar el audio original al historial');
+    } else {
+      const { error: errorArchivoUsuario } = await chatMediaRepo.guardar({
+        usuarioId,
+        sesionId,
+        mensajeId: mensajeUsuario.id,
+        tipo: 'audio',
+        mime: file.mimetype || 'audio/wav',
+        buffer: file.buffer,
+        filename: file.originalname
+      });
+      if (errorArchivoUsuario) {
+        console.error('[Voice] No se pudo guardar el audio original:', errorArchivoUsuario.message);
+      }
+    }
+
     // El ai-service ya sintetiza el audio de la respuesta dentro de /voice
     // (ver contrato en ai-service/README.md), así que se reutiliza ese
     // audio_base64 directamente. Antes se hacía una SEGUNDA llamada a
@@ -89,6 +107,21 @@ const transcribirYResponder = async (usuarioId, file, sessionId) => {
         audioContentType = 'audio/wav';
       } catch (errorSintesis) {
         console.error('[Voice] No se pudo sintetizar el audio de respaldo:', errorSintesis.message);
+      }
+    }
+
+    if (!errorMsgAsistente && mensajeAsistente && audioBase64) {
+      const { error: errorArchivoAsistente } = await chatMediaRepo.guardar({
+        usuarioId,
+        sesionId,
+        mensajeId: mensajeAsistente.id,
+        tipo: 'audio',
+        mime: audioContentType || 'audio/wav',
+        buffer: Buffer.from(audioBase64, 'base64'),
+        filename: 'respuesta-biomark.wav'
+      });
+      if (errorArchivoAsistente) {
+        console.error('[Voice] No se pudo guardar el audio de respuesta:', errorArchivoAsistente.message);
       }
     }
 

@@ -23,9 +23,13 @@ import '../data/voice_api.dart';
 import '../data/offline_chat_engine.dart';
 import '../domain/chat_message.dart';
 import '../../gis/domain/health_center.dart';
+import '../../progress/data/progress_api.dart';
+import '../../progress/presentation/add_evolution_sheet.dart';
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key});
+  const ChatScreen({super.key, this.onRegisterProgress});
+
+  final VoidCallback? onRegisterProgress;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -101,6 +105,27 @@ class _ChatScreenState extends State<ChatScreen>
   void _showMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
+  }
+
+  void _openProgressFromChat(ProgressSuggestion suggestion) {
+    final callback = widget.onRegisterProgress;
+    if (callback != null) {
+      callback();
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => AddEvolutionSheet(
+        progressApi: ProgressApi(),
+        initialSymptom: suggestion.symptom,
+        initialStatus: suggestion.status,
+        initialIntensity: suggestion.intensity,
+        onSaved: () {},
+      ),
     );
   }
 
@@ -184,11 +209,22 @@ class _ChatScreenState extends State<ChatScreen>
   Future<void> _initializeChat() async {
     await _loadSessions();
     if (!mounted) return;
-    if (_sessions.isNotEmpty) {
-      await _loadChatHistory(sessionId: _sessions.first.id);
-    } else {
-      await _loadChatHistory();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final activeTodayCandidates = _sessions.where((session) {
+      final created = session.createdAt.toLocal();
+      final createdDay = DateTime(created.year, created.month, created.day);
+      return createdDay == today && session.closedAt == null;
+    }).toList();
+    final activeToday =
+        activeTodayCandidates.isEmpty ? null : activeTodayCandidates.first;
+
+    if (activeToday != null) {
+      await _loadChatHistory(sessionId: activeToday.id);
+      return;
     }
+
+    await _createNewSession(showDrawer: false);
   }
 
   Future<void> _loadSessions() async {
@@ -254,6 +290,10 @@ class _ChatScreenState extends State<ChatScreen>
                   message.text,
                   message.isUser,
                   riskLevel: message.riskLevel,
+            imageUrl:
+                message.mediaType == 'imagen' ? message.mediaUrl : null,
+            audioUrl:
+                message.mediaType == 'audio' ? message.mediaUrl : null,
                 )));
           if (_messages.isEmpty) {
             _messages.add(const ChatMessage(
@@ -279,8 +319,8 @@ class _ChatScreenState extends State<ChatScreen>
     await _loadChatHistory(sessionId: session.id);
   }
 
-  Future<void> _createNewSession() async {
-    Navigator.pop(context);
+  Future<void> _createNewSession({bool showDrawer = true}) async {
+    if (showDrawer) Navigator.pop(context);
     try {
       final session = await _chatApi.createSession();
       if (!mounted) return;
@@ -302,26 +342,84 @@ class _ChatScreenState extends State<ChatScreen>
     }
   }
 
-  Future<void> _closeSession(ChatSessionSummary session) async {
+  Future<void> _renameSession(ChatSessionSummary session) async {
+    final controller = TextEditingController(text: session.title);
+    final title = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Renombrar chat'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 80,
+          decoration: const InputDecoration(
+            hintText: 'Nombre de la conversación',
+          ),
+          onSubmitted: (value) => Navigator.pop(dialogContext, value.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (title == null || title.isEmpty || title == session.title) return;
+
     try {
-      await _chatApi.closeSession(session.id);
+      final updated = await _chatApi.renameSession(session.id, title);
       if (!mounted) return;
-      final remaining = _sessions.where((item) => item.id != session.id).toList();
-      setState(() => _sessions = remaining);
+      setState(() {
+        _sessions = [
+          for (final item in _sessions)
+            item.id == updated.id ? updated : item,
+        ];
+      });
+    } on ChatApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _errorMessage = error.message);
+    }
+  }
+
+  Future<void> _closeSession(ChatSessionSummary session) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Cerrar conversación'),
+        content: const Text(
+          'La conversación quedará disponible en el historial.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      final closed = await _chatApi.closeSession(session.id);
+      if (!mounted) return;
+      setState(() {
+        _sessions = [
+          for (final item in _sessions)
+            item.id == closed.id ? closed : item,
+        ];
+      });
       if (_sessionId == session.id) {
-        if (remaining.isNotEmpty) {
-          await _loadChatHistory(sessionId: remaining.first.id);
-        } else {
-          setState(() {
-            _sessionId = null;
-            _messages
-              ..clear()
-              ..add(const ChatMessage(
-                '¡Hola! Soy Biomark AI. ¿En qué puedo ayudarte hoy con tu salud?',
-                false,
-              ));
-          });
-        }
+        await _createNewSession(showDrawer: false);
       }
     } on ChatApiException catch (error) {
       if (!mounted) return;
@@ -666,6 +764,7 @@ class _ChatScreenState extends State<ChatScreen>
             sources: response.sources,
             actionType: actionType,
             recommendedCenter: response.recommendedCenter,
+            progressSuggestion: response.progressSuggestion,
           ),
         );
         if (response.locationRequired && response.recommendedCenter == null) {
@@ -701,6 +800,7 @@ class _ChatScreenState extends State<ChatScreen>
           sources: offlineReply.sources,
           actionType: actionType,
           recommendedCenter: offlineReply.recommendedCenter,
+          progressSuggestion: offlineReply.progressSuggestion,
         ),
       );
       _errorMessage = null;
@@ -848,7 +948,7 @@ class _ChatScreenState extends State<ChatScreen>
     };
 
     for (final session in _sessions) {
-      final date = session.createdAt.toLocal();
+      final date = session.updatedAt.toLocal();
       final day = DateTime(date.year, date.month, date.day);
       final label = day == today
           ? 'Hoy'
@@ -960,16 +1060,28 @@ class _ChatScreenState extends State<ChatScreen>
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   subtitle: Text(
-                                    _formatSessionDate(session.createdAt),
+                                    _formatSessionDate(session.updatedAt),
                                   ),
                                   onTap: () => _openSession(session),
-                                  trailing: IconButton(
-                                    tooltip: 'Cerrar chat',
-                                    onPressed: () => _closeSession(session),
-                                    icon: const Icon(
-                                      Icons.delete_outline_rounded,
-                                      size: 20,
-                                    ),
+                                  trailing: PopupMenuButton<String>(
+                                    tooltip: 'Opciones',
+                                    onSelected: (value) {
+                                      if (value == 'rename') {
+                                        _renameSession(session);
+                                      } else if (value == 'close') {
+                                        _closeSession(session);
+                                      }
+                                    },
+                                    itemBuilder: (_) => const [
+                                      PopupMenuItem(
+                                        value: 'rename',
+                                        child: Text('Renombrar'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'close',
+                                        child: Text('Cerrar chat'),
+                                      ),
+                                    ],
                                   ),
                                 ),
                             ],
@@ -1051,6 +1163,12 @@ class _ChatScreenState extends State<ChatScreen>
                           onPlayAudio: _messages[index].audioPath == null
                               ? null
                               : () => _playAudioFile(_messages[index].audioPath!),
+                          onRegisterProgress:
+                              _messages[index].progressSuggestion == null
+                                  ? null
+                                  : () => _openProgressFromChat(
+                                        _messages[index].progressSuggestion!,
+                                      ),
                         );
                       },
                     ),
@@ -1103,8 +1221,13 @@ class _ChatScreenState extends State<ChatScreen>
 class _MessageBubble extends StatelessWidget {
   final ChatMessage message;
   final VoidCallback? onPlayAudio;
+  final VoidCallback? onRegisterProgress;
 
-  const _MessageBubble({required this.message, this.onPlayAudio});
+  const _MessageBubble({
+    required this.message,
+    this.onPlayAudio,
+    this.onRegisterProgress,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1150,20 +1273,34 @@ class _MessageBubble extends StatelessWidget {
                       ],
                     ),
                   ),
-                if (message.imagePath != null)
+                if (message.imagePath != null || message.imageUrl != null)
                   ClipRRect(
                     borderRadius: BorderRadius.circular(18),
-                    child: Image.file(
+                    child: message.imageUrl != null
+                        ? Image.network(
+                            message.imageUrl!,
+                            width: MediaQuery.sizeOf(context).width * 0.6,
+                            height: 220,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const SizedBox(
+                              height: 220,
+                              child: Center(
+                                child: Icon(Icons.broken_image_outlined),
+                              ),
+                            ),
+                          )
+                        : Image.file(
                       File(message.imagePath!),
                       width: MediaQuery.sizeOf(context).width * 0.6,
                       height: 220,
                       fit: BoxFit.cover,
                     ),
                   ),
-                if (message.audioPath != null)
+                if (message.audioPath != null || message.audioUrl != null)
                   _WhatsAppAudioBubble(
-                    audioPath: message.audioPath!,
+                    audioPath: message.audioPath ?? message.audioUrl!,
                     isUser: message.isUser,
+                    isRemote: message.audioUrl != null,
                   ),
                 if (!message.isUser && message.sources.any((s) => s.contains('Sin Conexión')))
                   Container(
@@ -1238,6 +1375,18 @@ class _MessageBubble extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
                     child: _RecommendedCenter(center: message.recommendedCenter!),
+                  ),
+                if (!message.isUser && onRegisterProgress != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: onRegisterProgress,
+                        icon: const Icon(Icons.monitor_heart_rounded),
+                        label: const Text('Registrar seguimiento'),
+                      ),
+                    ),
                   ),
               ],
             ),
@@ -1378,10 +1527,12 @@ class _RecommendedCenter extends StatelessWidget {
 class _WhatsAppAudioBubble extends StatefulWidget {
   final String audioPath;
   final bool isUser;
+  final bool isRemote;
 
   const _WhatsAppAudioBubble({
     required this.audioPath,
     required this.isUser,
+    this.isRemote = false,
   });
 
   @override
@@ -1407,7 +1558,11 @@ class _WhatsAppAudioBubbleState extends State<_WhatsAppAudioBubble> {
 
   Future<void> _initAudio() async {
     try {
-      await _player.setSource(DeviceFileSource(widget.audioPath));
+      await _player.setSource(
+        widget.isRemote
+            ? UrlSource(widget.audioPath)
+            : DeviceFileSource(widget.audioPath),
+      );
       final dur = await _player.getDuration();
       if (dur != null && mounted) {
         setState(() => _duration = dur);
@@ -1453,7 +1608,11 @@ class _WhatsAppAudioBubbleState extends State<_WhatsAppAudioBubble> {
         await _player.pause();
       } else {
         await _player.setPlaybackRate(_speed);
-        await _player.play(DeviceFileSource(widget.audioPath));
+        await _player.play(
+          widget.isRemote
+              ? UrlSource(widget.audioPath)
+              : DeviceFileSource(widget.audioPath),
+        );
       }
     } catch (_) {}
   }

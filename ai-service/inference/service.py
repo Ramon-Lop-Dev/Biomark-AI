@@ -15,6 +15,7 @@ from safety.checker import (
     MENSAJE_URGENCIA,
     MENSAJE_FUERA_TEMA,
     clasificar_riesgo,
+    evaluar_mensaje,
     es_tema_salud,
     safety_layer_check,
     validar_respuesta,
@@ -71,6 +72,16 @@ class ClinicalService:
             and any(frase in ultimo for frase in ("te gustaría", "te gustaria", "ayudar", "buscar"))
         )
 
+    @staticmethod
+    def centro_ya_recomendado(conversation_history=None) -> bool:
+        for turno in (conversation_history or []):
+            if turno.get("emisor", "ASISTENTE").upper() not in {"ASISTENTE", "ASSISTANT"}:
+                continue
+            mensaje = str(turno.get("mensaje", "")).lower()
+            if "centro recomendado para tu caso" in mensaje:
+                return True
+        return False
+
     def responder(
         self,
         mensaje_usuario: str,
@@ -78,19 +89,19 @@ class ClinicalService:
         conversation_history=None,
         image_data_url=None,
         location_available: bool = False,
+        safety_decision=None,
     ) -> Tuple[str, str, List[str]]:
         """Retorna (respuesta, risk_level, fuentes) para cualquier mensaje
         de texto, sin importar si el mensaje se originó como texto, como
         transcripción de audio, o como descripción de un hallazgo visual."""
-        if safety_layer_check(mensaje_usuario):
-            return MENSAJE_BLOQUEO, "HIGH", ["Safety Layer Policy"]
-
         texto_contextual = self._texto_contextual(mensaje_usuario, conversation_history)
-        if not es_tema_salud(mensaje_usuario, conversation_history):
-            return MENSAJE_FUERA_TEMA, "LOW", ["Safety Layer Policy"]
-        riesgo_detectado = clasificar_riesgo(texto_contextual)
-        if riesgo_detectado == "CRITICAL":
-            return MENSAJE_URGENCIA, "CRITICAL", ["Clinical Safety Policy"]
+        decision = safety_decision or evaluar_mensaje(
+            mensaje_usuario,
+            conversation_history,
+        )
+        if decision.blocked:
+            return decision.response or MENSAJE_BLOQUEO, decision.risk_level, ["Safety Layer Policy"]
+        riesgo_detectado = decision.risk_level
 
         texto = re.sub(r"[¿?¡!.,]", "", mensaje_usuario.strip().lower())
         saludos = {"hola", "buenas", "buenos dias", "buenos días", "buenas tardes", "buenas noches"}
@@ -163,6 +174,49 @@ class ClinicalService:
             return "REGISTER_MEDICATION"
         return None
 
+    def sugerir_progreso(self, mensaje_usuario: str, conversation_history=None):
+        """Extrae una sugerencia segura para prellenar el formulario de evolución."""
+        texto_contextual = self._texto_contextual(
+            mensaje_usuario,
+            conversation_history,
+        ).lower()
+        if self.sugerir_accion(mensaje_usuario, conversation_history) != "REGISTER_PROGRESS":
+            return None
+
+        estado = "NO_SEGURO"
+        if any(term in texto_contextual for term in ("mejoré", "mejore", "estoy mejor", "me siento mejor", "ya no me duele")):
+            estado = "MEJORO"
+        elif any(term in texto_contextual for term in ("empeoré", "empeore", "estoy peor", "me siento peor", "no mejoro")):
+            estado = "EMPEORO"
+        elif any(term in texto_contextual for term in ("sigo igual", "estoy igual", "igual que antes")):
+            estado = "IGUAL"
+
+        sintomas = (
+            "dolor de garganta", "dolor de cabeza", "dolor abdominal",
+            "dolor de estómago", "dolor de estomago", "fiebre", "tos",
+            "diarrea", "vómito", "vomito", "mareo", "sarpullido",
+            "erupción", "erupcion", "ardor", "hinchado",
+        )
+        sintoma = next(
+            (item for item in sintomas if item in texto_contextual),
+            None,
+        )
+        if sintoma is None:
+            return None
+
+        intensidad = None
+        match = re.search(r"(?:intensidad|nivel)\s*(?:de)?\s*(\d{1,2})", texto_contextual)
+        if match:
+            valor = int(match.group(1))
+            if 0 <= valor <= 10:
+                intensidad = valor
+
+        return {
+            "sintoma": sintoma,
+            "estado": estado,
+            "intensidad": intensidad,
+        }
+
     def debe_recomendar_centro(
         self,
         mensaje_usuario: str,
@@ -170,9 +224,28 @@ class ClinicalService:
         conversation_history=None,
     ) -> bool:
         """Indica cuándo la respuesta debe ofrecer búsqueda por ubicación."""
+        if self.centro_ya_recomendado(conversation_history):
+            return False
         texto = self._texto_contextual(mensaje_usuario, conversation_history).lower()
         if self._acepta_recomendacion_centro(mensaje_usuario, conversation_history):
             return True
+        mensajes_usuario = [
+            str(turno.get("mensaje", "")).lower()
+            for turno in (conversation_history or [])
+            if turno.get("emisor", "USUARIO").upper() in {"USUARIO", "USER"}
+        ]
+        entrevista_suficiente = (
+            sum(
+                1
+                for dato in (
+                    "desde", "hace", "durante", "días", "dias", "semana",
+                    "intensidad", "leve", "moderado", "fuerte", "grave",
+                    "acompaña", "acompan", "fiebre", "dolor", "tos",
+                    "garganta", "vomito", "vómito", "diarrea",
+                )
+                if any(dato in mensaje for mensaje in mensajes_usuario)
+            ) >= 2
+        )
         sintomas = (
             "dolor", "fiebre", "tos", "garganta", "respirar", "respiración",
             "sangrado", "vomito", "vómito", "diarrea", "mareo", "desmayo",
@@ -192,6 +265,11 @@ class ClinicalService:
                 "dónde atenderme",
             )
         )
-        return risk_level in ("CRITICAL", "HIGH", "MODERATE") or solicita_centro or any(
-            sintoma in texto for sintoma in sintomas
+        return (
+            risk_level in ("CRITICAL", "HIGH")
+            or solicita_centro
+            or (
+                risk_level == "MODERATE"
+                and entrevista_suficiente
+            )
         )

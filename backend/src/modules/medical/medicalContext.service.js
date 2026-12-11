@@ -16,19 +16,44 @@ const obtenerContextoClinicoV2 = async (usuarioId) => {
 
     const [perfilRes, contextoRes] = await Promise.all([
       supabase.from('perfiles').select('usuario_id, nombre_visible').eq('usuario_id', usuarioId).maybeSingle(),
-      supabase.from('contextos_medicos').select('fecha_nacimiento, alergias, medicamentos, antecedentes, embarazo').eq('usuario_id', usuarioId).maybeSingle(),
+      supabase.from('contextos_medicos').select('fecha_nacimiento, sexo, peso, altura, fuma, alcohol, actividad_fisica, alergias, medicamentos, antecedentes, embarazo, historial, vacunas, sintomas, seguimiento').eq('usuario_id', usuarioId).maybeSingle(),
     ]);
+    let contextoData = contextoRes.data || {};
+    if (contextoRes.error) {
+      const fallback = await supabase
+        .from('contextos_medicos')
+        .select('fecha_nacimiento, alergias, medicamentos, antecedentes, embarazo')
+        .eq('usuario_id', usuarioId)
+        .maybeSingle();
+      if (fallback.error) return null;
+      contextoData = fallback.data || {};
+    }
 
-    const contexto = contextoRes.data || {};
+    const contexto = contextoData;
     return {
-      perfil: { nombre_visible: perfilRes.data?.nombre_visible || null, fecha_nacimiento: contexto.fecha_nacimiento || null },
-      alergias: contexto.alergias ? [{ alergeno: contexto.alergias, severidad: 'NO_ESPECIFICADA' }] : [],
-      medicamentos: contexto.medicamentos ? [{ nombre_medicamento: contexto.medicamentos }] : [],
-      historial: [],
-      antecedentes_familiares: contexto.antecedentes ? [{ nombre_condicion: contexto.antecedentes }] : [],
-      vacunas: [],
-      sintomas: [],
-      seguimiento: [],
+      perfil: {
+        nombre_visible: perfilRes.data?.nombre_visible || null,
+        fecha_nacimiento: contexto.fecha_nacimiento || null,
+        sexo: contexto.sexo || null,
+        peso: contexto.peso || null,
+        altura: contexto.altura || null,
+        fuma: contexto.fuma || null,
+        alcohol: contexto.alcohol || null,
+        actividad_fisica: contexto.actividad_fisica || null
+      },
+      alergias: Array.isArray(contexto.alergias)
+        ? contexto.alergias
+        : contexto.alergias ? [{ alergeno: contexto.alergias, severidad: 'NO_ESPECIFICADA' }] : [],
+      medicamentos: Array.isArray(contexto.medicamentos)
+        ? contexto.medicamentos
+        : contexto.medicamentos ? [{ nombre_medicamento: contexto.medicamentos }] : [],
+      historial: Array.isArray(contexto.historial) ? contexto.historial : [],
+      antecedentes_familiares: Array.isArray(contexto.antecedentes)
+        ? contexto.antecedentes
+        : contexto.antecedentes ? [{ nombre_condicion: contexto.antecedentes }] : [],
+      vacunas: Array.isArray(contexto.vacunas) ? contexto.vacunas : [],
+      sintomas: Array.isArray(contexto.sintomas) ? contexto.sintomas : [],
+      seguimiento: Array.isArray(contexto.seguimiento) ? contexto.seguimiento : [],
     };
   } catch (error) {
     console.error('[MedicalContext] Error en esquema v2:', error.message);

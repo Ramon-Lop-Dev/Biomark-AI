@@ -62,6 +62,84 @@ class ClinicalServiceRecommendationTests(unittest.TestCase):
             service._acepta_recomendacion_centro("Sí", history)
         )
 
+    def test_center_is_not_recommended_after_single_symptom_message(self):
+        service = object.__new__(ClinicalService)
+
+        self.assertFalse(
+            service.debe_recomendar_centro(
+                "Tengo dolor de garganta",
+                "MODERATE",
+                [],
+            )
+        )
+
+    def test_center_is_recommended_after_minimum_interview(self):
+        service = object.__new__(ClinicalService)
+        history = [
+            {"emisor": "USUARIO", "mensaje": "Tengo fiebre y dolor de garganta"},
+            {"emisor": "ASISTENTE", "mensaje": "¿Desde cuándo?"},
+            {"emisor": "USUARIO", "mensaje": "Desde hace dos días"},
+            {"emisor": "ASISTENTE", "mensaje": "¿Qué intensidad tienes?"},
+            {"emisor": "USUARIO", "mensaje": "Es moderada"},
+        ]
+
+        self.assertTrue(
+            service.debe_recomendar_centro(
+                "Me siento igual",
+                "MODERATE",
+                history,
+            )
+        )
+
+    def test_center_is_not_recommended_twice_in_same_chat(self):
+        service = object.__new__(ClinicalService)
+        history = [
+            {"emisor": "USUARIO", "mensaje": "Tengo fiebre"},
+            {
+                "emisor": "ASISTENTE",
+                "mensaje": "El centro recomendado para tu caso es Centro San José.",
+            },
+        ]
+
+        self.assertTrue(service.centro_ya_recomendado(history))
+        self.assertFalse(
+            service.debe_recomendar_centro(
+                "¿Dónde debo acudir?",
+                "MODERATE",
+                history,
+            )
+        )
+
+    def test_progress_suggestion_is_safe_and_prefilled(self):
+        service = object.__new__(ClinicalService)
+        history = [
+            {"emisor": "USUARIO", "mensaje": "Tengo fiebre"},
+            {"emisor": "ASISTENTE", "mensaje": "¿Desde cuándo?"},
+            {"emisor": "USUARIO", "mensaje": "Desde hace dos días"},
+        ]
+
+        suggestion = service.sugerir_progreso(
+            "Ya mejoré, intensidad 3",
+            history,
+        )
+
+        self.assertEqual(suggestion["sintoma"], "fiebre")
+        self.assertEqual(suggestion["estado"], "MEJORO")
+        self.assertEqual(suggestion["intensidad"], 3)
+
+    def test_progress_follow_up_does_not_trigger_center_by_default(self):
+        service = object.__new__(ClinicalService)
+        history = [
+            {"emisor": "USUARIO", "mensaje": "Tengo fiebre"},
+            {"emisor": "ASISTENTE", "mensaje": "¿Desde cuándo?"},
+            {"emisor": "USUARIO", "mensaje": "Desde hace dos días"},
+        ]
+
+        self.assertEqual(
+            service.sugerir_accion("Ya mejoré", history),
+            "REGISTER_PROGRESS",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

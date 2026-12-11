@@ -156,9 +156,7 @@ class _LoginScreenState extends State<LoginScreen>
       final profile = await UserProfileApi.fetch();
       final prefs = await SharedPreferences.getInstance();
       final permissionsShown = prefs.getBool(PermissionsScreen.prefKey) ?? false;
-      final entrevistaHecha = profile?.entrevistaCompletada == true ||
-          prefs.getBool(SurveyService.prefKeyEntrevistaCompletada) == true ||
-          SurveyService.completado;
+      final entrevistaHecha = profile?.entrevistaCompletada == true;
 
       if (!mounted) return;
       if (entrevistaHecha) {

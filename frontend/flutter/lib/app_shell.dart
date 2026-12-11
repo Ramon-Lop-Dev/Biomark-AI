@@ -133,7 +133,7 @@ class _AppShellState extends State<AppShell> {
   }
 
   void _handleNavTap(int index) {
-    if (AppConfig.mvpMode && (index == 1 || index == 3)) {
+    if (AppConfig.mvpMode && index == 3) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Esta función estará disponible próximamente.'),
@@ -149,10 +149,22 @@ class _AppShellState extends State<AppShell> {
   }
 
   Future<void> _openChat() async {
-    final location = await SurveyService.abrirChat(context);
+    final location = await SurveyService.abrirChat(
+      context,
+      onRegisterProgress: _openProgressFromChat,
+    );
     if (location != null && mounted) {
       _navigateToMap(location: location);
     }
+  }
+
+  Future<void> _openProgressFromChat() async {
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    setState(() => _navIndex = 1);
+    await Future<void>.delayed(Duration.zero);
+    if (!mounted) return;
+    await _showAddEvolutionModal(context);
   }
 
   void _openProfile() {
@@ -184,10 +196,7 @@ class _AppShellState extends State<AppShell> {
           onOpenChat: _openChat,
           onOpenMap: () => _navigateToMap(),
         ),
-        const _PlaceholderBody(
-          title: 'Próximamente',
-          icon: Icons.hourglass_empty_rounded,
-        ),
+        ProgressScreen(refreshSignal: _progressRefresh),
         mapWidget,
         const _PlaceholderBody(
           title: 'Próximamente',
@@ -488,14 +497,14 @@ class _AppShellState extends State<AppShell> {
     final isFieldStaff =
         AuthSession.instance.isPromoter || AuthSession.instance.isHealthWorker;
     final labels = AppConfig.mvpMode
-        ? const ['Inicio', 'Próximamente', 'Mapa', 'Próximamente']
+        ? const ['Inicio', 'Evolución', 'Mapa', 'Próximamente']
         : (isAdmin
               ? _adminNavLabels
               : (isFieldStaff ? _promoterNavLabels : _userNavLabels));
     final icons = AppConfig.mvpMode
         ? const [
             Icons.home_rounded,
-            Icons.hourglass_empty_rounded,
+            Icons.insights_rounded,
             Icons.location_on_rounded,
             Icons.hourglass_empty_rounded,
           ]

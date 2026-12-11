@@ -37,6 +37,7 @@ from vision.classifier import VisionService
 from gis.locator import HealthCenterLocator
 from gis.specialty_mapper import especialidades_sugeridas
 from vision.validation import validar_imagen
+from safety.checker import evaluar_mensaje
 
 app = FastAPI(title="Biomark AI - Production Engine")
 
@@ -109,6 +110,20 @@ def chat_inference(data: dict, x_internal_key: str = Header(None)):
     if not mensaje_usuario.strip():
         raise HTTPException(status_code=400, detail="El campo 'message' es obligatorio")
 
+    safety_decision = evaluar_mensaje(
+        mensaje_usuario,
+        data.get("conversation_history"),
+    )
+    if safety_decision.blocked:
+        return {
+            "reply": safety_decision.response,
+            "risk_level": safety_decision.risk_level,
+            "sources": ["Safety Layer Policy"],
+            "suggested_action": None,
+            "centro_sugerido": None,
+            "ubicacion_requerida": False,
+        }
+
     # GIS: si el cliente manda coordenadas, se busca el centro de salud
     # REAL más cercano (nunca inventado por el LLM) y se agrega tanto al
     # texto de la respuesta como en un campo estructurado aparte, para que
@@ -143,12 +158,35 @@ def chat_inference(data: dict, x_internal_key: str = Header(None)):
         medical_context=data.get("medical_context"),
         conversation_history=data.get("conversation_history"),
         location_available=location_available,
+        safety_decision=safety_decision,
     )
 
+    accion_sugerida = clinical_service.sugerir_accion(
+        mensaje_usuario,
+        conversation_history=data.get("conversation_history"),
+    )
+    texto_solicitud = mensaje_usuario.lower()
+    solicita_centro_explicito = any(
+        termino in texto_solicitud
+        for termino in (
+            "centro de salud",
+            "centro salud",
+            "hospital",
+            "clínica",
+            "clinica",
+            "dónde atenderme",
+            "donde atenderme",
+            "a qué centro",
+            "a que centro",
+        )
+    )
     requiere_centro = clinical_service.debe_recomendar_centro(
         mensaje_usuario,
         risk_level,
         conversation_history=data.get("conversation_history"),
+    ) and (
+        accion_sugerida != "REGISTER_PROGRESS"
+        or solicita_centro_explicito
     )
     if requiere_centro:
         if location_available:
@@ -199,7 +237,8 @@ def chat_inference(data: dict, x_internal_key: str = Header(None)):
         "reply": respuesta,
         "risk_level": risk_level,
         "sources": fuentes,
-        "suggested_action": clinical_service.sugerir_accion(
+        "suggested_action": accion_sugerida,
+        "progress_suggestion": clinical_service.sugerir_progreso(
             mensaje_usuario,
             conversation_history=data.get("conversation_history"),
         ),

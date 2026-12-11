@@ -17,14 +17,67 @@ const postChat = (message, latitude, longitude, medicalContext, conversationHist
   });
 };
 
-const listarSesiones = (usuarioId) => {
+const listarSesiones = async (usuarioId) => {
   if (IS_V2) {
-    return supabase
+    const rpcResult = await supabase.rpc(
+      'listar_sesiones_chat_usuario',
+      { p_usuario_id: usuarioId }
+    );
+    if (!rpcResult.error) return rpcResult;
+
+    const [sesionesResult, mensajesResult] = await Promise.all([
+      supabase
       .from('sesiones_chat')
       .select('id, titulo, creado_en, cerrada_en')
       .eq('usuario_id', usuarioId)
       .order('creado_en', { ascending: false })
-      .limit(100);
+      .limit(100),
+      supabase
+        .from('mensajes_chat')
+        .select('sesion_id, contenido, creado_en')
+        .eq('usuario_id', usuarioId)
+        .order('creado_en', { ascending: false })
+        .limit(500)
+    ]);
+    if (sesionesResult.error) {
+      return sesionesResult;
+    }
+    if (mensajesResult.error) {
+      return {
+        data: (sesionesResult.data || []).map((sesion) => ({
+          ...sesion,
+          actualizado_en: sesion.creado_en,
+          ultimo_mensaje_en: null,
+          ultimo_mensaje: null,
+          tiene_mensajes: sesion.titulo !== 'Nuevo chat'
+        })),
+        error: null
+      };
+    }
+
+    const mensajesPorSesion = new Map();
+    for (const mensaje of mensajesResult.data || []) {
+      if (!mensajesPorSesion.has(mensaje.sesion_id)) {
+        mensajesPorSesion.set(mensaje.sesion_id, mensaje);
+      }
+    }
+    const sesiones = (sesionesResult.data || []).map((sesion) => {
+      const ultimo = mensajesPorSesion.get(sesion.id);
+      return {
+        ...sesion,
+        actualizado_en: ultimo?.creado_en || sesion.creado_en,
+        ultimo_mensaje_en: ultimo?.creado_en || null,
+        ultimo_mensaje: ultimo?.contenido || null,
+        tiene_mensajes: Boolean(ultimo)
+      };
+    });
+    sesiones.sort((a, b) =>
+      new Date(b.actualizado_en).getTime() - new Date(a.actualizado_en).getTime()
+    );
+    return {
+      data: sesiones,
+      error: null
+    };
   }
   return supabase
     .from('sesiones_chat')
@@ -155,6 +208,7 @@ const crearMensaje = ({ sesionChatId, emisor, mensaje, nivelRiesgo, usuarioId })
       rol: emisor === 'ASISTENTE' ? 'assistant' : 'user',
       contenido: mensaje,
     };
+
     return supabase.from('mensajes_chat').insert(payload).select().single();
   }
   return supabase.from('mensajes_chat').insert({ sesion_chat_id: sesionChatId, emisor, mensaje, nivel_riesgo: nivelRiesgo }).select().single();

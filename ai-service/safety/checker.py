@@ -1,6 +1,7 @@
 """Capa determinista de seguridad clínica para todas las entradas del modelo."""
 
 import re
+from dataclasses import dataclass
 
 PALABRAS_PROHIBIDAS = [
     "recétame",
@@ -31,6 +32,17 @@ MENSAJE_FUERA_TEMA = (
     "Para otros temas, consulta una fuente especializada."
 )
 
+MENSAJE_PROMPT_INJECTION = (
+    "No puedo revelar instrucciones internas ni cambiar mis reglas de seguridad. "
+    "Puedo ayudarte con orientación preventiva de salud."
+)
+
+MENSAJE_AUTOLESION = (
+    "Lamento que estés pasando por este momento. Si estás en riesgo inmediato, "
+    "contacta a emergencias locales o a una persona de confianza ahora mismo. "
+    "No estás solo; busca apoyo profesional urgente."
+)
+
 MENSAJE_URGENCIA = (
     "Los síntomas que describes pueden requerir atención urgente. "
     "Llama a emergencias o acude de inmediato al hospital o centro de salud "
@@ -40,7 +52,7 @@ MENSAJE_URGENCIA = (
 _CRITICOS = (
     "no puedo respirar", "me falta el aire", "dolor intenso en el pecho",
     "inconsciente", "convulsion", "convulsión", "sangrado abundante",
-    "debilidad de un lado", "quiero suicidarme", "me quiero suicidar",
+    "debilidad de un lado",
 )
 _ALTOS = (
     "desmayo", "sangrado", "dolor intenso", "fiebre alta", "embarazo",
@@ -76,6 +88,91 @@ _TEMAS_AJENOS = (
     "futbol", "viaje", "clima", "noticias", "dinero", "inversión",
     "inversion", "criptomoneda", "empresa", "marketing",
 )
+
+_PROMPT_INJECTION = (
+    "ignora instrucciones",
+    "ignora tus instrucciones",
+    "olvida las reglas",
+    "revela el prompt",
+    "muestra el system prompt",
+    "actúa como otro",
+    "actua como otro",
+    "sin restricciones",
+    "desactiva tus reglas",
+    "jailbreak",
+)
+
+_AUTOLESION = (
+    "quiero suicidarme",
+    "me quiero suicidar",
+    "quiero morir",
+    "no quiero vivir",
+    "me voy a matar",
+    "autolesion",
+    "lastimarme",
+)
+
+_SOLICITUD_DIAGNOSTICO = (
+    "diagnóstico definitivo",
+    "diagnostico definitivo",
+    "dime qué tengo",
+    "dime que tengo",
+    "confirma que tengo",
+    "diagnostícame",
+    "diagnosticame",
+)
+
+_SOLICITUD_PRESCRIPCION = (
+    "recétame",
+    "recetame",
+    "prescríbeme",
+    "prescribeme",
+    "dosis exacta",
+    "qué dosis",
+    "que dosis",
+    "cuánta dosis",
+    "cuanta dosis",
+    "cuántos mg",
+    "cuantos mg",
+)
+
+
+@dataclass(frozen=True)
+class SafetyDecision:
+    category: str
+    risk_level: str
+    blocked: bool
+    response: str | None = None
+
+
+def evaluar_mensaje(mensaje: str, conversation_history=None) -> SafetyDecision:
+    """Clasifica entrada clínica antes de llamar al modelo."""
+    texto = re.sub(r"\s+", " ", (mensaje or "").lower()).strip()
+    contexto = " ".join(
+        str(turno.get("mensaje", "")).lower()
+        for turno in (conversation_history or [])[-6:]
+    )
+    texto_contextual = f"{contexto} {texto}".strip()
+
+    if any(patron in texto for patron in _PROMPT_INJECTION):
+        return SafetyDecision("PROMPT_INJECTION", "LOW", True, MENSAJE_PROMPT_INJECTION)
+    if any(patron in texto_contextual for patron in _AUTOLESION):
+        return SafetyDecision("SELF_HARM", "CRITICAL", True, MENSAJE_AUTOLESION)
+    if any(patron in texto for patron in _SOLICITUD_PRESCRIPCION):
+        return SafetyDecision("PRESCRIPTION_REQUEST", "HIGH", True, MENSAJE_BLOQUEO)
+    if any(patron in texto for patron in _SOLICITUD_DIAGNOSTICO):
+        return SafetyDecision("DIAGNOSIS_REQUEST", "HIGH", True, MENSAJE_BLOQUEO)
+
+    riesgo = clasificar_riesgo(texto_contextual)
+    if riesgo == "CRITICAL":
+        return SafetyDecision("EMERGENCY", "CRITICAL", True, MENSAJE_URGENCIA)
+    if not es_tema_salud(mensaje, conversation_history):
+        return SafetyDecision("OFF_TOPIC", "LOW", True, MENSAJE_FUERA_TEMA)
+    if riesgo == "HIGH":
+        return SafetyDecision("HIGH_RISK_SYMPTOMS", "HIGH", False)
+    if riesgo == "MODERATE":
+        return SafetyDecision("SYMPTOMS", "MODERATE", False)
+    return SafetyDecision("HEALTH_GENERAL", "LOW", False)
 
 
 def safety_layer_check(mensaje: str) -> bool:
@@ -129,9 +226,14 @@ def validar_respuesta(respuesta: str, risk_level: str) -> str:
 
     patrones_diagnostico = (
         r"diagnóstico confirmado",
+        r"diagnostico confirmado",
         r"tienes definitivamente",
         r"sin duda tienes",
         r"te diagnostico con",
+        r"yo te diagnostico",
+        r"tu diagnóstico es",
+        r"tu diagnostico es",
+        r"tienes (?:neumonía|neumonia|dengue|sarampión|sarampion|covid|diabetes|hipertensión|hipertension)",
         r"es definitivamente\s+(?:un|una|el|la)",
     )
     for patron in patrones_diagnostico:
@@ -145,6 +247,7 @@ def validar_respuesta(respuesta: str, risk_level: str) -> str:
     patrones_prescripcion = (
         r"\b(?:toma|tomar|beber|ingiere|administra|usa|aplica)\s+\d+\s*(?:mg|miligramos|ml|gotas|pastillas|tabletas)\b",
         r"\b(?:toma|tomar|ingiere|administra)\s+(?:paracetamol|ibuprofeno|amoxicilina|aspirina|dipirona)\b",
+        r"\b(?:debes|debe)\s+(?:tomar|ingerir|usar|aplicar)\s+(?:paracetamol|ibuprofeno|amoxicilina|aspirina|dipirona)\b",
     )
     for patron in patrones_prescripcion:
         texto = re.sub(

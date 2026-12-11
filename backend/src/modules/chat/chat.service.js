@@ -3,6 +3,7 @@ const chatRepo = require('./chat.repository');
 const AppError = require('../../utils/AppError');
 const auditService = require('../audit/audit.service');
 const notificationsService = require('../notifications/notifications.service');
+const chatMediaRepo = require('./chatMedia.repository');
 const { mapearNivelRiesgo } = require('../../utils/nivelRiesgo');
 const { obtenerContextoClinico } = require('../medical/medicalContext.service');
 
@@ -16,7 +17,10 @@ const normalizarSesion = (sesion) => {
     id: sesion.id,
     title: sesion.titulo || 'Nuevo chat',
     created_at: sesion.creado_en || sesion.fecha_inicio,
-    closed_at: sesion.cerrada_en || sesion.fecha_fin || null
+    closed_at: sesion.cerrada_en || sesion.fecha_fin || null,
+    updated_at: sesion.actualizado_en || sesion.ultimo_mensaje_en || sesion.creado_en || sesion.fecha_inicio,
+    last_message: sesion.ultimo_mensaje || null,
+    has_messages: Boolean(sesion.tiene_mensajes)
   };
 };
 
@@ -28,7 +32,11 @@ const generarTitulo = (mensaje) => {
 const listarSesiones = async (usuarioId) => {
   const { data, error } = await chatRepo.listarSesiones(usuarioId);
   if (error) throw new AppError('No se pudieron cargar los chats', 500);
-  return { sessions: (data || []).map(normalizarSesion) };
+  return {
+    sessions: (data || [])
+      .filter((sesion) => sesion.tiene_mensajes || sesion.titulo !== 'Nuevo chat')
+      .map(normalizarSesion)
+  };
 };
 
 const crearSesion = async (usuarioId, titulo) => {
@@ -121,7 +129,15 @@ const enviarMensaje = async (usuarioId, message, sessionId, latitude, longitude)
       contextoClinico,
       conversationHistory
     );
-     const { reply, risk_level, sources, suggested_action, centro_sugerido, ubicacion_requerida } = data;
+     const {
+      reply,
+      risk_level,
+      sources,
+      suggested_action,
+      progress_suggestion,
+      centro_sugerido,
+      ubicacion_requerida
+    } = data;
 
     const nivelRiesgo = mapearNivelRiesgo(risk_level);
 
@@ -177,6 +193,7 @@ const enviarMensaje = async (usuarioId, message, sessionId, latitude, longitude)
       risk_level,
       sources,
       suggested_action: suggested_action || null,
+      progress_suggestion: progress_suggestion || null,
       centro_sugerido: centro_sugerido || null,
       ubicacion_requerida: Boolean(ubicacion_requerida)
     };
@@ -200,14 +217,25 @@ const obtenerHistorial = async (usuarioId, sessionId) => {
   }
 
   if (!sesion) return { session_id: null, messages: [] };
-  const { data, error } = await chatRepo.listarMensajesSesion(sesion);
+  const [{ data, error }, mediaResult] = await Promise.all([
+    chatRepo.listarMensajesSesion(sesion),
+    chatMediaRepo.listarPorSesion(sesion)
+  ]);
   if (error) throw new AppError('No se pudo cargar el historial del chat', 500);
+  if (mediaResult.error) {
+    console.error('[Chat] No se pudieron cargar archivos de la conversación:', mediaResult.error.message);
+  }
+  const mediaPorMensaje = new Map(
+    (mediaResult.data || []).map((archivo) => [archivo.mensaje_id, archivo])
+  );
   return {
     session_id: sesion,
-    messages: (data || []).map(({ emisor, mensaje, nivel_riesgo }) => ({
+    messages: (data || []).map(({ id, emisor, mensaje, nivel_riesgo }) => ({
+      id,
       emisor,
       mensaje,
-      nivel_riesgo
+      nivel_riesgo,
+      media: mediaPorMensaje.get(id) || null
     }))
   };
 };

@@ -10,7 +10,12 @@ const asyncHandler = require('../../utils/asyncHandler');
 const analizarImagen = asyncHandler(async (req, res) => {
     // Acepta 'tipo' como query param o como campo del form-data
     const tipo = req.query.tipo || req.body.tipo;
-    const resultado = await visionService.analizarImagen(req.usuarioId, req.file, tipo);
+    const resultado = await visionService.analizarImagen(
+        req.usuarioId,
+        req.file,
+        tipo,
+        req.body.session_id
+    );
     return res.status(200).json(resultado);
 });
 

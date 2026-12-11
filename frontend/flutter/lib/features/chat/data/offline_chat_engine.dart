@@ -25,6 +25,37 @@ class OfflineChatEngine {
     'desmayado no reacciona',
   ];
 
+  static ProgressSuggestion? _progressSuggestion(String query) {
+    final normalized = _normalize(query);
+    final symptoms = <String>[
+      'dolor de garganta',
+      'dolor de cabeza',
+      'dolor abdominal',
+      'dolor de estomago',
+      'fiebre',
+      'tos',
+      'diarrea',
+      'vomito',
+      'mareo',
+      'sarpullido',
+      'erupcion',
+    ];
+    final symptom = symptoms.cast<String?>().firstWhere(
+      (item) => normalized.contains(item!),
+      orElse: () => null,
+    );
+    if (symptom == null) return null;
+
+    final status = normalized.contains('mejor')
+        ? 'MEJORO'
+        : normalized.contains('empeor')
+            ? 'EMPEORO'
+            : normalized.contains('igual')
+                ? 'IGUAL'
+                : 'NO_SEGURO';
+    return ProgressSuggestion(symptom: symptom, status: status);
+  }
+
   static String _normalize(String input) {
     var text = input.toLowerCase().trim();
     const replacements = {
@@ -137,6 +168,8 @@ class OfflineChatEngine {
         suggestedAction: isHigh
             ? 'SHOW_NEAREST_CENTER'
             : (isEvolutionQuery ? 'REGISTER_PROGRESS' : null),
+        progressSuggestion:
+            isEvolutionQuery ? _progressSuggestion(query) : null,
       );
     }
 
@@ -156,6 +189,7 @@ class OfflineChatEngine {
           'Modo Local Autónomo',
         ],
         suggestedAction: 'REGISTER_PROGRESS',
+        progressSuggestion: _progressSuggestion(query),
       );
     }
 

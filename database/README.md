@@ -28,6 +28,12 @@ Para configurar o actualizar la base de datos en Supabase, ejecute las migracion
 | `migrations/017_avisos_minsa_segmentacion.sql` | Segmentación territorial de avisos oficiales por municipio y distrito. |
 | `migrations/018_reportes_comunitarios_robustos.sql` | Campos enriquecidos para vigilancia comunitaria y georreferenciación. |
 | `migrations/021_roles_cascada_minsa_ccm.sql` | Roles de confianza institucional (`ADMIN` -> `TRABAJADOR_SALUD` -> `PROMOTOR`), tabla `invitaciones`, scoping territorial (`centro_salud_id`, `distrito`, `municipio`), triaje clínico CCM (`triaje_sugerido`, `signos_alarma`, `requiere_traslado_urgente`, `estado_resolucion`) y llaves foráneas. |
+| `migrations/005_biomark_v2_demo_alignment.sql` | Contrato v2 para perfiles, sesiones, mensajes, consentimientos y contexto clínico. |
+| `migrations/021_chat_sessions_activity.sql` | Consulta agregada para ordenar chats por actividad y mostrar el último mensaje. |
+| `migrations/022_contexto_clinico_personalizado_v2.sql` | Contexto clínico estructurado y personalizado para Biomark AI, con RLS por usuario. |
+| `migrations/023_historial_multimodal_chat.sql` | Bucket privado y índices para conservar imágenes y audios dentro de cada conversación. |
+
+> Para el esquema v2 actual, ejecuta primero `005_biomark_v2_demo_alignment.sql` (si aún no está aplicado), después `021_chat_sessions_activity.sql`, `022_contexto_clinico_personalizado_v2.sql` y finalmente `023_historial_multimodal_chat.sql`. Las migraciones legacy `004`, `014` y `016` no son necesarias para el flujo v2, porque sus datos clínicos se almacenan en `contextos_medicos`.
 
 ---
 
