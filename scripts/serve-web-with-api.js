@@ -73,9 +73,14 @@ const serveStatic = (request, response) => {
         return;
       }
       const contentType = mimeTypes[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
+      const isAppAsset = filePath.endsWith('main.dart.js') ||
+        filePath.endsWith('flutter_bootstrap.js') ||
+        filePath.endsWith('flutter_service_worker.js');
       response.writeHead(200, {
         'Content-Type': contentType,
-        'Cache-Control': filePath.endsWith('index.html') ? 'no-cache' : 'public, max-age=3600',
+        'Cache-Control': filePath.endsWith('index.html') || isAppAsset
+          ? 'no-cache'
+          : 'public, max-age=3600',
       });
       response.end(content);
     });
