@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../../biomark_brand.dart';
 import '../../../core/auth/auth_session.dart';
@@ -21,7 +22,6 @@ import '../data/vision_api.dart';
 import '../data/voice_api.dart';
 import '../data/offline_chat_engine.dart';
 import '../domain/chat_message.dart';
-import '../../gis/presentation/gis_map_screen.dart';
 import '../../gis/domain/health_center.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -60,9 +60,23 @@ class _ChatScreenState extends State<ChatScreen>
   String? _audioDraftPath;
   double _audioLevel = 0.0;
   StreamSubscription<Amplitude>? _amplitudeSub;
+  List<ChatSessionSummary> _sessions = const [];
+  bool _isLoadingSessions = false;
 
   void _persistMessages() {
-    ChatStorage.saveMessages(_messages, sessionId: _sessionId);
+    final accountEmail = AuthSession.instance.userEmail;
+    final sessionId = _sessionId;
+    if (accountEmail == null ||
+        accountEmail.isEmpty ||
+        sessionId == null ||
+        sessionId.isEmpty) {
+      return;
+    }
+    ChatStorage.saveMessages(
+      _messages,
+      accountEmail: accountEmail,
+      sessionId: sessionId,
+    );
   }
   late final AnimationController _entryController = AnimationController(
     vsync: this,
@@ -139,12 +153,7 @@ class _ChatScreenState extends State<ChatScreen>
       distanceKm: recommendedCenter.distanceKm,
     );
 
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => GisMapScreen(initialCenter: mapCenter),
-      ),
-    );
+    Navigator.pop(context, LatLng(mapCenter.latitude, mapCenter.longitude));
   }
 
   void _onTextChanged() {
@@ -165,19 +174,66 @@ class _ChatScreenState extends State<ChatScreen>
     _entryController.forward();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        _loadChatHistory();
+        _initializeChat();
         _showHealthDisclaimer();
         _getChatLocation();
       }
     });
   }
 
-  Future<void> _loadChatHistory() async {
+  Future<void> _initializeChat() async {
+    await _loadSessions();
+    if (!mounted) return;
+    if (_sessions.isNotEmpty) {
+      await _loadChatHistory(sessionId: _sessions.first.id);
+    } else {
+      await _loadChatHistory();
+    }
+  }
+
+  Future<void> _loadSessions() async {
+    if (_isLoadingSessions) return;
+    setState(() => _isLoadingSessions = true);
+    try {
+      final sessions = await _chatApi.loadSessions();
+      if (!mounted) return;
+      setState(() => _sessions = sessions);
+    } on ChatApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _errorMessage = error.message);
+    } finally {
+      if (mounted) setState(() => _isLoadingSessions = false);
+    }
+  }
+
+  Future<void> _loadChatHistory({String? sessionId}) async {
+    final targetSessionId = sessionId ?? _sessionId;
+    final accountEmail = AuthSession.instance.userEmail;
+
+    if (targetSessionId != null && targetSessionId.isNotEmpty) {
+      setState(() {
+        _sessionId = targetSessionId;
+        _messages
+          ..clear()
+          ..add(const ChatMessage(
+            '¡Hola! Soy Biomark AI. ¿En qué puedo ayudarte hoy con tu salud?',
+            false,
+          ));
+      });
+    }
+
     // 1. Cargar caché persistente local de inmediato para que el usuario no pierda su historial
-    final cached = await ChatStorage.loadMessages();
+    final cached = targetSessionId != null &&
+            targetSessionId.isNotEmpty &&
+            accountEmail != null &&
+            accountEmail.isNotEmpty
+        ? await ChatStorage.loadMessages(
+            accountEmail: accountEmail,
+            sessionId: targetSessionId,
+          )
+        : (sessionId: null, messages: const <ChatMessage>[]);
     if (cached.messages.isNotEmpty && mounted) {
       setState(() {
-        if (cached.sessionId != null) _sessionId = cached.sessionId;
         _messages
           ..clear()
           ..addAll(cached.messages);
@@ -187,7 +243,7 @@ class _ChatScreenState extends State<ChatScreen>
 
     // 2. Sincronizar con el historial remoto del backend si está disponible
     try {
-      final history = await _chatApi.loadHistory();
+      final history = await _chatApi.loadHistory(sessionId: targetSessionId);
       if (!mounted) return;
       if (history.messages.isNotEmpty) {
         setState(() {
@@ -211,6 +267,65 @@ class _ChatScreenState extends State<ChatScreen>
       }
     } catch (_) {
       // El chat sigue disponible con el historial local aunque no haya conexión.
+    }
+  }
+
+  Future<void> _openSession(ChatSessionSummary session) async {
+    if (session.id == _sessionId) {
+      Navigator.pop(context);
+      return;
+    }
+    Navigator.pop(context);
+    await _loadChatHistory(sessionId: session.id);
+  }
+
+  Future<void> _createNewSession() async {
+    Navigator.pop(context);
+    try {
+      final session = await _chatApi.createSession();
+      if (!mounted) return;
+      setState(() {
+        _sessionId = session.id;
+        _sessions = [session, ..._sessions];
+        _messages
+          ..clear()
+          ..add(const ChatMessage(
+            '¡Hola! Soy Biomark AI. ¿En qué puedo ayudarte hoy con tu salud?',
+            false,
+          ));
+        _errorMessage = null;
+      });
+      _scrollToBottom();
+    } on ChatApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _errorMessage = error.message);
+    }
+  }
+
+  Future<void> _closeSession(ChatSessionSummary session) async {
+    try {
+      await _chatApi.closeSession(session.id);
+      if (!mounted) return;
+      final remaining = _sessions.where((item) => item.id != session.id).toList();
+      setState(() => _sessions = remaining);
+      if (_sessionId == session.id) {
+        if (remaining.isNotEmpty) {
+          await _loadChatHistory(sessionId: remaining.first.id);
+        } else {
+          setState(() {
+            _sessionId = null;
+            _messages
+              ..clear()
+              ..add(const ChatMessage(
+                '¡Hola! Soy Biomark AI. ¿En qué puedo ayudarte hoy con tu salud?',
+                false,
+              ));
+          });
+        }
+      }
+    } on ChatApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _errorMessage = error.message);
     }
   }
 
@@ -559,6 +674,7 @@ class _ChatScreenState extends State<ChatScreen>
         _isSending = false;
       });
       _persistMessages();
+      await _loadSessions();
     } on ChatApiException catch (_) {
       if (!mounted) return;
       _handleOfflineFallback(text);
@@ -719,6 +835,160 @@ class _ChatScreenState extends State<ChatScreen>
     }
   }
 
+  Map<String, List<ChatSessionSummary>> _groupSessionsByDate() {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = today.subtract(const Duration(days: 1));
+    final groups = <String, List<ChatSessionSummary>>{
+      'Hoy': [],
+      'Ayer': [],
+      'Últimos 7 días': [],
+      'Últimos 30 días': [],
+      'Más antiguos': [],
+    };
+
+    for (final session in _sessions) {
+      final date = session.createdAt.toLocal();
+      final day = DateTime(date.year, date.month, date.day);
+      final label = day == today
+          ? 'Hoy'
+          : day == yesterday
+              ? 'Ayer'
+              : today.difference(day).inDays <= 7
+                  ? 'Últimos 7 días'
+                  : today.difference(day).inDays <= 30
+                      ? 'Últimos 30 días'
+                      : 'Más antiguos';
+      groups[label]!.add(session);
+    }
+
+    return {
+      for (final entry in groups.entries)
+        if (entry.value.isNotEmpty) entry.key: entry.value,
+    };
+  }
+
+  Widget _buildSessionsDrawer() {
+    final groups = _groupSessionsByDate();
+    return Drawer(
+      child: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Tus conversaciones',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Cerrar',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _createNewSession,
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('Nuevo chat'),
+                ),
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: _isLoadingSessions
+                  ? const Center(child: CircularProgressIndicator())
+                  : groups.isEmpty
+                      ? const Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(24),
+                            child: Text(
+                              'Todavía no tienes conversaciones.',
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 12,
+                          ),
+                          children: [
+                            for (final group in groups.entries) ...[
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  10,
+                                  12,
+                                  6,
+                                ),
+                                child: Text(
+                                  group.key,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelLarge
+                                      ?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                ),
+                              ),
+                              for (final session in group.value)
+                                ListTile(
+                                  selected: session.id == _sessionId,
+                                  selectedTileColor: BiomarkColors.blue
+                                      .withValues(alpha: 0.10),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  title: Text(
+                                    session.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  subtitle: Text(
+                                    _formatSessionDate(session.createdAt),
+                                  ),
+                                  onTap: () => _openSession(session),
+                                  trailing: IconButton(
+                                    tooltip: 'Cerrar chat',
+                                    onPressed: () => _closeSession(session),
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ],
+                        ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatSessionDate(DateTime date) {
+    final local = date.toLocal();
+    return '${local.day.toString().padLeft(2, '0')}/'
+        '${local.month.toString().padLeft(2, '0')}/'
+        '${local.year}';
+  }
+
   @override
   Widget build(BuildContext context) {
     return FadeTransition(
@@ -732,8 +1002,16 @@ class _ChatScreenState extends State<ChatScreen>
               ),
             ),
         child: Scaffold(
+          drawer: _buildSessionsDrawer(),
           appBar: AppBar(
             centerTitle: true,
+            leading: Builder(
+              builder: (context) => IconButton(
+                tooltip: 'Conversaciones',
+                onPressed: () => Scaffold.of(context).openDrawer(),
+                icon: const Icon(Icons.menu_rounded),
+              ),
+            ),
             title: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

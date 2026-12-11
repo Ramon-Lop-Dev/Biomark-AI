@@ -1,6 +1,18 @@
 // Valida mensajes, sesión y coordenadas recibidos desde Flutter.
 const { z } = require('zod');
 
+const sessionIdSchema = z.object({
+  session_id: z.string().uuid('session_id debe ser un UUID válido')
+});
+
+const createSessionSchema = z.object({
+  title: z.string().trim().min(1).max(80).optional()
+});
+
+const updateSessionSchema = z.object({
+  title: z.string().trim().min(1, 'El título no puede estar vacío').max(80)
+});
+
 const sendMessageSchema = z.object({
   message: z.string().trim().min(1, "El campo 'message' es obligatorio"),
   // A partir de esta fase, session_id siempre es un UUID real de
@@ -20,4 +32,9 @@ const sendMessageSchema = z.object({
   { message: 'latitude y longitude deben enviarse juntas', path: ['latitude'] }
 );
 
-module.exports = { sendMessageSchema };
+module.exports = {
+  sessionIdSchema,
+  createSessionSchema,
+  updateSessionSchema,
+  sendMessageSchema
+};

@@ -36,6 +36,7 @@ from voice.tts import TTSService
 from vision.classifier import VisionService
 from gis.locator import HealthCenterLocator
 from gis.specialty_mapper import especialidades_sugeridas
+from vision.validation import validar_imagen
 
 app = FastAPI(title="Biomark AI - Production Engine")
 
@@ -108,12 +109,6 @@ def chat_inference(data: dict, x_internal_key: str = Header(None)):
     if not mensaje_usuario.strip():
         raise HTTPException(status_code=400, detail="El campo 'message' es obligatorio")
 
-    respuesta, risk_level, fuentes = clinical_service.responder(
-        mensaje_usuario,
-        medical_context=data.get("medical_context"),
-        conversation_history=data.get("conversation_history"),
-    )
-
     # GIS: si el cliente manda coordenadas, se busca el centro de salud
     # REAL más cercano (nunca inventado por el LLM) y se agrega tanto al
     # texto de la respuesta como en un campo estructurado aparte, para que
@@ -129,21 +124,34 @@ def chat_inference(data: dict, x_internal_key: str = Header(None)):
     # chequeo de abajo, solo se agrega cuando de verdad aplica.
     centro_sugerido = None
     ubicacion_requerida = False
-    requiere_centro = clinical_service.debe_recomendar_centro(mensaje_usuario, risk_level)
 
+    latitude = data.get("latitude")
+    longitude = data.get("longitude")
+    location_available = False
+    if latitude is not None and longitude is not None:
+        try:
+            latitude = float(latitude)
+            longitude = float(longitude)
+            if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+                raise ValueError
+            location_available = True
+        except (TypeError, ValueError):
+            latitude = longitude = None
+
+    respuesta, risk_level, fuentes = clinical_service.responder(
+        mensaje_usuario,
+        medical_context=data.get("medical_context"),
+        conversation_history=data.get("conversation_history"),
+        location_available=location_available,
+    )
+
+    requiere_centro = clinical_service.debe_recomendar_centro(
+        mensaje_usuario,
+        risk_level,
+        conversation_history=data.get("conversation_history"),
+    )
     if requiere_centro:
-        latitude = data.get("latitude")
-        longitude = data.get("longitude")
-        if latitude is not None and longitude is not None:
-            try:
-                latitude = float(latitude)
-                longitude = float(longitude)
-                if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
-                    raise ValueError
-            except (TypeError, ValueError):
-                latitude = longitude = None
-
-        if latitude is not None and longitude is not None:
+        if location_available:
             centro_sugerido = locator.buscar_mas_cercano(
                 latitude,
                 longitude,
@@ -151,10 +159,34 @@ def chat_inference(data: dict, x_internal_key: str = Header(None)):
                 excluir_no_aptos_para_emergencia=risk_level in ("CRITICAL", "HIGH"),
             )
             if centro_sugerido:
-                respuesta += (
-                    f"\n\nEl centro recomendado para tu caso es "
+                recomendacion = (
+                    f"El centro recomendado para tu caso es "
                     f"{centro_sugerido['nombre']} (a {centro_sugerido['distancia_km']} km)"
                     + (f", en {centro_sugerido['direccion']}." if centro_sugerido.get("direccion") else ".")
+                )
+                texto_consulta = mensaje_usuario.lower()
+                consulta_direccion = any(
+                    frase in texto_consulta
+                    for frase in (
+                        "dirección exacta",
+                        "direccion exacta",
+                        "dirección del centro",
+                        "direccion del centro",
+                        "a qué centro",
+                        "a que centro",
+                        "qué centro",
+                        "que centro",
+                        "centro debo acudir",
+                    )
+                )
+                acepta_oferta = clinical_service._acepta_recomendacion_centro(
+                    mensaje_usuario,
+                    data.get("conversation_history"),
+                )
+                respuesta = (
+                    recomendacion
+                    if consulta_direccion or acepta_oferta
+                    else f"{respuesta}\n\n{recomendacion}"
                 )
         else:
             ubicacion_requerida = True
@@ -167,7 +199,10 @@ def chat_inference(data: dict, x_internal_key: str = Header(None)):
         "reply": respuesta,
         "risk_level": risk_level,
         "sources": fuentes,
-        "suggested_action": clinical_service.sugerir_accion(mensaje_usuario),
+        "suggested_action": clinical_service.sugerir_accion(
+            mensaje_usuario,
+            conversation_history=data.get("conversation_history"),
+        ),
         "centro_sugerido": centro_sugerido,
         "ubicacion_requerida": ubicacion_requerida,
     }
@@ -267,13 +302,13 @@ def vision_endpoint(tipo: str, archivo: UploadFile = File(...), x_internal_key: 
 
     if AI_PROVIDER == "openai":
         mime_type = archivo.content_type or ""
-        if mime_type not in {"image/jpeg", "image/png", "image/webp", "image/gif"}:
-            raise HTTPException(status_code=415, detail="Usa una imagen JPG, PNG, WEBP o GIF.")
         image_bytes = archivo.file.read()
-        if not image_bytes:
-            raise HTTPException(status_code=400, detail="La imagen está vacía.")
-        if len(image_bytes) > 10 * 1024 * 1024:
-            raise HTTPException(status_code=413, detail="La imagen no debe superar 10 MB.")
+        try:
+            mime_type, image_bytes = validar_imagen(image_bytes, mime_type)
+        except ValueError as error:
+            detail = str(error)
+            status_code = 413 if "10 MB" in detail else 415 if "tipo" in detail else 400
+            raise HTTPException(status_code=status_code, detail=detail)
 
         prompt = (
             f"El usuario comparte una imagen para orientación preventiva sobre {tipo}. "

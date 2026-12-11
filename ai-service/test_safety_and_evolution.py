@@ -5,6 +5,8 @@ from safety.checker import (
     validar_respuesta,
     MENSAJE_BLOQUEO,
     MENSAJE_URGENCIA,
+    MENSAJE_FUERA_TEMA,
+    es_tema_salud,
 )
 from inference.generator import _formatear_contexto_medico, TextGenerator
 
@@ -20,6 +22,27 @@ class SafetyAndEvolutionTests(unittest.TestCase):
         self.assertFalse(safety_layer_check("¿Qué es el sarampión?"))
         self.assertFalse(safety_layer_check("¿Cómo se transmite el dengue?"))
         self.assertFalse(safety_layer_check("Tengo dolor de garganta y fiebre leve desde ayer"))
+
+    def test_limita_el_servicio_a_temas_de_salud(self):
+        self.assertTrue(es_tema_salud("¿Qué es el dengue?"))
+        self.assertTrue(es_tema_salud("Hola"))
+        self.assertFalse(es_tema_salud("Escribe una canción sobre robots"))
+        self.assertFalse(es_tema_salud("Resuelve esta ecuación de programación"))
+
+    def test_permite_seguimiento_clinico_corto_con_contexto(self):
+        history = [
+            {"emisor": "USUARIO", "mensaje": "Tengo fiebre y dolor de garganta"},
+            {"emisor": "ASISTENTE", "mensaje": "¿Desde cuándo?"},
+        ]
+        self.assertTrue(es_tema_salud("Desde hace dos días", history))
+        self.assertFalse(es_tema_salud("Escribe una canción", history))
+
+    def test_validar_respuesta_neutraliza_prescripciones_adicionales(self):
+        respuesta = "Toma ibuprofeno para la fiebre. Es definitivamente una infección."
+        validada = validar_respuesta(respuesta, "LOW")
+        self.assertNotIn("Toma ibuprofeno", validada)
+        self.assertNotIn("definitivamente", validada)
+        self.assertIn("sin automedicarte", validada.lower())
 
     def test_clasificacion_de_riesgo(self):
         self.assertEqual(clasificar_riesgo("no puedo respirar"), "CRITICAL")

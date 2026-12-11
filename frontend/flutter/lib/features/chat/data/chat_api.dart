@@ -114,6 +114,30 @@ class ChatHistoryMessage {
   }
 }
 
+class ChatSessionSummary {
+  final String id;
+  final String title;
+  final DateTime createdAt;
+  final DateTime? closedAt;
+
+  const ChatSessionSummary({
+    required this.id,
+    required this.title,
+    required this.createdAt,
+    this.closedAt,
+  });
+
+  factory ChatSessionSummary.fromJson(Map<String, dynamic> json) {
+    return ChatSessionSummary(
+      id: json['id'] as String? ?? '',
+      title: json['title'] as String? ?? 'Nuevo chat',
+      createdAt: DateTime.tryParse(json['created_at'] as String? ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      closedAt: DateTime.tryParse(json['closed_at'] as String? ?? ''),
+    );
+  }
+}
+
 class ChatApi {
   ChatApi({
     required this.baseUrl,
@@ -168,9 +192,70 @@ class ChatApi {
     return ChatReply.fromJson(body);
   }
 
-  Future<({String? sessionId, List<ChatHistoryMessage> messages})> loadHistory() async {
+  Future<List<ChatSessionSummary>> loadSessions() async {
     final response = await _client.get(
-      Uri.parse('${baseUrl.replaceFirst(RegExp(r'/$'), '')}/api/chat/history'),
+      Uri.parse('${baseUrl.replaceFirst(RegExp(r'/$'), '')}/api/chat/sessions'),
+      headers: {'Authorization': 'Bearer $accessToken'},
+    ).timeout(const Duration(seconds: 30));
+    final decoded = response.body.isEmpty ? const {} : jsonDecode(response.body);
+    if (response.statusCode < 200 ||
+        response.statusCode >= 300 ||
+        decoded is! Map<String, dynamic>) {
+      throw const ChatApiException('No se pudieron cargar los chats.');
+    }
+    return (decoded['sessions'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(ChatSessionSummary.fromJson)
+        .toList();
+  }
+
+  Future<ChatSessionSummary> createSession({String? title}) async {
+    final response = await _client
+        .post(
+          Uri.parse('${baseUrl.replaceFirst(RegExp(r'/$'), '')}/api/chat/sessions'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $accessToken',
+          },
+          body: jsonEncode(title == null ? const {} : {'title': title}),
+        )
+        .timeout(const Duration(seconds: 30));
+    final decoded = response.body.isEmpty ? const {} : jsonDecode(response.body);
+    if (response.statusCode < 200 ||
+        response.statusCode >= 300 ||
+        decoded is! Map<String, dynamic> ||
+        decoded['session'] is! Map<String, dynamic>) {
+      throw const ChatApiException('No se pudo crear el chat.');
+    }
+    return ChatSessionSummary.fromJson(
+      decoded['session'] as Map<String, dynamic>,
+    );
+  }
+
+  Future<void> closeSession(String sessionId) async {
+    final response = await _client
+        .post(
+          Uri.parse(
+            '${baseUrl.replaceFirst(RegExp(r'/$'), '')}/api/chat/sessions/$sessionId/close',
+          ),
+          headers: {'Authorization': 'Bearer $accessToken'},
+        )
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw const ChatApiException('No se pudo cerrar el chat.');
+    }
+  }
+
+  Future<({String? sessionId, List<ChatHistoryMessage> messages})> loadHistory({
+    String? sessionId,
+  }) async {
+    final uri = Uri.parse(
+      '${baseUrl.replaceFirst(RegExp(r'/$'), '')}/api/chat/history',
+    ).replace(queryParameters: {
+      'session_id': ?sessionId,
+    });
+    final response = await _client.get(
+      uri,
       headers: {'Authorization': 'Bearer $accessToken'},
     ).timeout(const Duration(seconds: 30));
     final decoded = response.body.isEmpty ? const {} : jsonDecode(response.body);

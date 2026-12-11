@@ -15,44 +15,15 @@ const analizarImagen = async (usuarioId, file, tipo) => {
   }
 
   try {
-    let resultadoClinico;
-
-    if (tipo === 'receta' || tipo === 'examen') {
-      // PROCESAMIENTO DOCUMENTAL CLÍNICO (RECETAS Y EXÁMENES)
-      // Guardrail ético y legal: La IA orienta e informa pero NUNCA prescribe ni altera dosis.
-      if (tipo === 'receta') {
-        resultadoClinico = {
-          tipo_analisis: 'receta',
-          condicion_detectada: 'Documento Clínico / Prescripción Médica',
-          confidence_percentage: 98.0,
-          biomark_recommendation:
-            'Hemos digitalizado tu receta médica en tu expediente. Recuerda que Biomark AI no prescribe medicamentos ni modifica dosis: cumple rigurosamente las indicaciones de tu médico tratante y toma tus fármacos a los horarios indicados. Ante cualquier efecto secundario, molestia o duda, acude a tu Centro de Salud más cercano en Managua para revisión profesional.',
-          risk_level: 'LOW',
-          sources: ['MINSA Nicaragua - Normativa 004 de Farmacovigilancia', 'Expediente Digital Biomark']
-        };
-      } else {
-        resultadoClinico = {
-          tipo_analisis: 'examen',
-          condicion_detectada: 'Informe de Laboratorio Clínico',
-          confidence_percentage: 98.0,
-          biomark_recommendation:
-            'Hemos analizado tu resultado de laboratorio clínico. Los valores numéricos deben ser interpretados conjuntamente con tu historial y examen físico por tu médico. Si observas valores alterados o experimentas síntomas de alarma, te recomendamos acudir con estos resultados a tu Centro de Salud u Hospital de referencia más próximo en Managua.',
-          risk_level: 'MODERATE',
-          sources: ['MINSA Nicaragua - Guía de Diagnóstico de Laboratorio', 'Atención Primaria MOSAFC']
-        };
-      }
-    } else {
-      // CLASIFICACIÓN CONVOLUCIONAL (PIEL Y GARGANTA EN AI-SERVICE RUNPOD)
-      const { data } = await visionRepo.postVision(file.buffer, file.originalname, file.mimetype, tipo);
-      resultadoClinico = {
-        tipo_analisis: data.tipo_analisis,
-        condicion_detectada: data.condicion_detectada,
-        confidence_percentage: data.confidence_percentage,
-        biomark_recommendation: data.biomark_recommendation,
-        risk_level: data.risk_level,
-        sources: data.sources
-      };
-    }
+    const { data } = await visionRepo.postVision(file.buffer, file.originalname, file.mimetype, tipo);
+    const resultadoClinico = {
+      tipo_analisis: data.tipo_analisis,
+      condicion_detectada: data.condicion_detectada,
+      confidence_percentage: data.confidence_percentage,
+      biomark_recommendation: data.biomark_recommendation,
+      risk_level: data.risk_level,
+      sources: data.sources
+    };
 
     const {
       tipo_analisis,
@@ -124,9 +95,16 @@ const analizarImagen = async (usuarioId, file, tipo) => {
     };
   } catch (error) {
     if (error instanceof AppError) throw error;
-    console.error('Error al comunicarse con el AI Service (vision):', error.message);
+    const detalleIA = error.response?.data?.detail;
+    console.error(
+      'Error al comunicarse con el AI Service (vision):',
+      detalleIA || error.message
+    );
     const status = error.response ? error.response.status : 503;
-    throw new AppError('El servicio de análisis de imágenes no está disponible temporalmente', status);
+    throw new AppError(
+      detalleIA || 'El servicio de análisis de imágenes no está disponible temporalmente',
+      status
+    );
   }
 };
 

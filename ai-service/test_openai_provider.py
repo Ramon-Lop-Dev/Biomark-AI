@@ -35,6 +35,24 @@ class OpenAIProviderTests(unittest.TestCase):
         self.assertIn("Guía MINSA", request["messages"][0]["content"])
         self.assertEqual(request["messages"][1]["content"][1]["type"], "image_url")
 
+    def test_openai_prompt_knows_when_location_is_available(self):
+        client = Mock()
+        client.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Centro encontrado."))]
+        )
+        generator = TextGenerator(None, None, provider="openai", openai_client=client)
+
+        generator.generate_response(
+            "¿Cuál es el centro más cercano?",
+            None,
+            location_available=True,
+        )
+
+        request = client.chat.completions.create.call_args.kwargs
+        self.assertIn("ya proporcionó coordenadas GPS válidas", request["messages"][0]["content"])
+        self.assertIn("No vuelvas a pedir ubicación", request["messages"][0]["content"])
+        self.assertIn("nunca afirmes que no tienes acceso a direcciones", request["messages"][0]["content"])
+
     def test_provider_without_client_fails_clearly(self):
         with patch("inference.generator.OPENAI_API_KEY", None):
             generator = TextGenerator(None, None, provider="openai", openai_client=None)

@@ -1,13 +1,38 @@
 // Define el endpoint autenticado de conversación clínica.
 const express = require('express');
-const { enviarMensajeChat, obtenerHistorialChat } = require('./chat.controller');
+const {
+  listarSesionesChat,
+  crearSesionChat,
+  actualizarSesionChat,
+  cerrarSesionChat,
+  enviarMensajeChat,
+  obtenerHistorialChat
+} = require('./chat.controller');
 const { verifyToken } = require('../../middleware/auth.middleware');
-const { validate } = require('../../middleware/validate.middleware');
-const { sendMessageSchema } = require('./chat.validator');
+const { validate, validateParams } = require('../../middleware/validate.middleware');
+const {
+  createSessionSchema,
+  updateSessionSchema,
+  sessionIdSchema,
+  sendMessageSchema
+} = require('./chat.validator');
 
 const router = express.Router();
 
 router.use(verifyToken);
+router.get('/sessions', listarSesionesChat);
+router.post('/sessions', validate(createSessionSchema), crearSesionChat);
+router.patch(
+  '/sessions/:session_id',
+  validateParams(sessionIdSchema),
+  validate(updateSessionSchema),
+  actualizarSesionChat
+);
+router.post(
+  '/sessions/:session_id/close',
+  validateParams(sessionIdSchema),
+  cerrarSesionChat
+);
 router.get('/history', obtenerHistorialChat);
 router.post('/', validate(sendMessageSchema), enviarMensajeChat);
 

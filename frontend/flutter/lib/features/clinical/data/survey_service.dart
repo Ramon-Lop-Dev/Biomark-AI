@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_biomark/core/auth/auth_session.dart';
@@ -227,14 +228,14 @@ class SurveyService {
   /// Punto único de entrada al chat: si el usuario ya completó la
   /// encuesta, va directo al chat. Si no, primero pasa por la encuesta
   /// y solo al terminarla llega al chat.
-  static void abrirChat(BuildContext context) {
+  static Future<LatLng?> abrirChat(BuildContext context) {
     if (completado) {
-      Navigator.push(
+      return Navigator.push<LatLng>(
         context,
         _FadeSlidePageRoute(builder: (_) => const ChatScreen()),
       );
     } else {
-      Navigator.push(
+      return Navigator.push<LatLng>(
         context,
         _FadeSlidePageRoute(builder: (_) => const HealthSurveyScreen()),
       );

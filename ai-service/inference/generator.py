@@ -155,6 +155,7 @@ class TextGenerator:
         contexto_rag: Optional[str],
         medical_context=None,
         conversation_history=None,
+        location_available: bool = False,
     ) -> str:
         contexto_paciente = _formatear_contexto_medico(medical_context)
         historial = conversation_history or []
@@ -163,6 +164,11 @@ class TextGenerator:
             for turno in historial[-10:]
         ) or "Sin mensajes anteriores."
         referencia = contexto_rag or "No hay referencia clínica específica cargada."
+        ubicacion = (
+            "El usuario ya proporcionó coordenadas GPS válidas. No vuelvas a pedir ubicación."
+            if location_available
+            else "El usuario todavía no proporcionó coordenadas GPS válidas."
+        )
 
         reglas = (
             "Reglas obligatorias de seguridad clínica:\n"
@@ -181,6 +187,13 @@ class TextGenerator:
             "Si el paciente menciona cómo van sus molestias o cambios respecto a días anteriores, "
             "pregúntale cordialmente si desea registrar su estado de mejoría en su seguimiento de salud.\n"
             "6. Saludos: responde cordialmente y pregunta en qué puedes orientar hoy.\n"
+            f"7. Ubicación: {ubicacion}\n"
+            "8. Centros de salud: nunca afirmes que no tienes acceso a direcciones de centros. "
+            "Cuando el sistema encuentre un centro, agrega la dirección real después de tu respuesta; "
+            "no inventes ni completes una dirección por tu cuenta.\n"
+            "9. Alcance exclusivo: responde solo temas de salud, bienestar, prevención, síntomas, "
+            "orientación clínica general y preguntas relacionadas con atención médica. Rechaza "
+            "educadamente cualquier solicitud ajena a salud.\n"
             "Responde SOLO por el Asistente en un único turno, en español claro, cálido y empático."
         )
 
@@ -241,6 +254,7 @@ class TextGenerator:
         medical_context=None,
         conversation_history=None,
         image_data_url=None,
+        location_available: bool = False,
     ) -> str:
         if self.provider == "openai":
             if self.openai_client is None:
@@ -250,6 +264,7 @@ class TextGenerator:
                 contexto_rag,
                 medical_context,
                 conversation_history,
+                location_available,
             )
             user_content = [{"type": "text", "text": mensaje_usuario}]
             if image_data_url:
@@ -283,6 +298,7 @@ class TextGenerator:
             contexto_rag,
             medical_context,
             conversation_history,
+            location_available,
         )
         inputs = self.tokenizer(prompt, return_tensors="pt").to(DEVICE)
         input_len = inputs["input_ids"].shape[-1]

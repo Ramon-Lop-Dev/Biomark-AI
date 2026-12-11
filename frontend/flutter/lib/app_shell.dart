@@ -148,8 +148,11 @@ class _AppShellState extends State<AppShell> {
     setState(() => _navIndex = index);
   }
 
-  void _openChat() {
-    SurveyService.abrirChat(context);
+  Future<void> _openChat() async {
+    final location = await SurveyService.abrirChat(context);
+    if (location != null && mounted) {
+      _navigateToMap(location: location);
+    }
   }
 
   void _openProfile() {

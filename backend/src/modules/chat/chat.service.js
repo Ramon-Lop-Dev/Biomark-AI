@@ -10,6 +10,47 @@ const { obtenerContextoClinico } = require('../medical/medicalContext.service');
 // quedar solo registrados en el mensaje de chat.
 const NIVELES_QUE_NOTIFICAN = ['ALTO', 'CRITICO'];
 
+const normalizarSesion = (sesion) => {
+  if (!sesion) return null;
+  return {
+    id: sesion.id,
+    title: sesion.titulo || 'Nuevo chat',
+    created_at: sesion.creado_en || sesion.fecha_inicio,
+    closed_at: sesion.cerrada_en || sesion.fecha_fin || null
+  };
+};
+
+const generarTitulo = (mensaje) => {
+  const titulo = mensaje.replace(/\s+/g, ' ').trim();
+  return titulo.length > 60 ? `${titulo.slice(0, 57)}...` : titulo;
+};
+
+const listarSesiones = async (usuarioId) => {
+  const { data, error } = await chatRepo.listarSesiones(usuarioId);
+  if (error) throw new AppError('No se pudieron cargar los chats', 500);
+  return { sessions: (data || []).map(normalizarSesion) };
+};
+
+const crearSesion = async (usuarioId, titulo) => {
+  const { data, error } = await chatRepo.crearSesion(usuarioId, titulo || 'Nuevo chat');
+  if (error || !data) throw new AppError('No se pudo crear el chat', 500);
+  return { session: normalizarSesion(data) };
+};
+
+const actualizarTituloSesion = async (usuarioId, sessionId, titulo) => {
+  const tituloLimpiado = titulo.trim();
+  if (!tituloLimpiado) throw new AppError('El título no puede estar vacío', 400);
+  const { data, error } = await chatRepo.actualizarTituloSesion(usuarioId, sessionId, tituloLimpiado);
+  if (error || !data) throw new AppError('No se pudo renombrar el chat', 404);
+  return { session: normalizarSesion(data) };
+};
+
+const cerrarSesion = async (usuarioId, sessionId) => {
+  const { data, error } = await chatRepo.cerrarSesion(usuarioId, sessionId);
+  if (error || !data) throw new AppError('No se pudo cerrar el chat', 404);
+  return { session: normalizarSesion(data) };
+};
+
 // Resuelve a qué sesión pertenece este mensaje. Si el cliente manda un
 // session_id, se busca ESA sesión y que sea del usuario autenticado y
 // que siga abierta (ver chat.repository.buscarSesionActiva); si no
@@ -48,6 +89,18 @@ const enviarMensaje = async (usuarioId, message, sessionId, latitude, longitude)
   if (errorMsgUsuario) {
     console.error('[Chat] No se pudo persistir el mensaje del usuario:', errorMsgUsuario.message);
     throw new AppError('No se pudo guardar tu mensaje de chat', 500);
+  }
+
+  const { data: sesionActual } = await chatRepo.buscarSesionUsuario(usuarioId, sesionId);
+  if (sesionActual && (!sesionActual.titulo || sesionActual.titulo === 'Nuevo chat')) {
+    const { error: errorTitulo } = await chatRepo.actualizarTituloSesion(
+      usuarioId,
+      sesionId,
+      generarTitulo(message)
+    );
+    if (errorTitulo) {
+      console.error('[Chat] No se pudo generar el título automático:', errorTitulo.message);
+    }
   }
 
   try {
@@ -138,7 +191,7 @@ const enviarMensaje = async (usuarioId, message, sessionId, latitude, longitude)
 const obtenerHistorial = async (usuarioId, sessionId) => {
   let sesion = sessionId;
   if (sesion) {
-    const { data, error } = await chatRepo.buscarSesionActiva(usuarioId, sesion);
+    const { data, error } = await chatRepo.buscarSesionUsuario(usuarioId, sesion);
     if (error || !data) throw new AppError('La sesión de chat no existe', 404);
   } else {
     const { data, error } = await chatRepo.listarUltimaSesion(usuarioId);
@@ -162,4 +215,12 @@ const obtenerHistorial = async (usuarioId, sessionId) => {
 // resolverSesion se exporta para que voice.service.js la reutilice (Voice
 // comparte sesiones_chat/mensajes_chat con Chat — no es un dominio propio,
 // ver corrección aplicada en voice.service.js).
-module.exports = { enviarMensaje, resolverSesion, obtenerHistorial };
+module.exports = {
+  listarSesiones,
+  crearSesion,
+  actualizarTituloSesion,
+  cerrarSesion,
+  enviarMensaje,
+  resolverSesion,
+  obtenerHistorial
+};

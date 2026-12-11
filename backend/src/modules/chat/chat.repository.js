@@ -17,6 +17,89 @@ const postChat = (message, latitude, longitude, medicalContext, conversationHist
   });
 };
 
+const listarSesiones = (usuarioId) => {
+  if (IS_V2) {
+    return supabase
+      .from('sesiones_chat')
+      .select('id, titulo, creado_en, cerrada_en')
+      .eq('usuario_id', usuarioId)
+      .order('creado_en', { ascending: false })
+      .limit(100);
+  }
+  return supabase
+    .from('sesiones_chat')
+    .select('id, fecha_inicio, fecha_fin')
+    .eq('usuario_id', usuarioId)
+    .order('fecha_inicio', { ascending: false })
+    .limit(100);
+};
+
+const crearSesion = (usuarioId, titulo = 'Nuevo chat') => {
+  if (IS_V2) {
+    return supabase
+      .from('sesiones_chat')
+      .insert({ usuario_id: usuarioId, titulo })
+      .select('id, titulo, creado_en, cerrada_en')
+      .single();
+  }
+  return supabase
+    .from('sesiones_chat')
+    .insert({ usuario_id: usuarioId, fecha_inicio: new Date().toISOString() })
+    .select('id, fecha_inicio, fecha_fin')
+    .single();
+};
+
+const buscarSesionUsuario = (usuarioId, sesionId) => {
+  if (IS_V2) {
+    return supabase
+      .from('sesiones_chat')
+      .select('id, titulo, creado_en, cerrada_en')
+      .eq('id', sesionId)
+      .eq('usuario_id', usuarioId)
+      .maybeSingle();
+  }
+  return supabase
+    .from('sesiones_chat')
+    .select('id, fecha_inicio, fecha_fin')
+    .eq('id', sesionId)
+    .eq('usuario_id', usuarioId)
+    .maybeSingle();
+};
+
+const actualizarTituloSesion = (usuarioId, sesionId, titulo) => {
+  if (IS_V2) {
+    return supabase
+      .from('sesiones_chat')
+      .update({ titulo })
+      .eq('id', sesionId)
+      .eq('usuario_id', usuarioId)
+      .select('id, titulo, creado_en, cerrada_en')
+      .single();
+  }
+  return Promise.resolve({ data: null, error: new Error('Renombrar sesiones no está disponible en el esquema legacy') });
+};
+
+const cerrarSesion = (usuarioId, sesionId) => {
+  if (IS_V2) {
+    return supabase
+      .from('sesiones_chat')
+      .update({ cerrada_en: new Date().toISOString() })
+      .eq('id', sesionId)
+      .eq('usuario_id', usuarioId)
+      .is('cerrada_en', null)
+      .select('id, titulo, creado_en, cerrada_en')
+      .single();
+  }
+  return supabase
+    .from('sesiones_chat')
+    .update({ fecha_fin: new Date().toISOString() })
+    .eq('id', sesionId)
+    .eq('usuario_id', usuarioId)
+    .is('fecha_fin', null)
+    .select('id, fecha_inicio, fecha_fin')
+    .single();
+};
+
 const listarHistorialReciente = async (sesionChatId, limite = 10) => {
   if (IS_V2) {
     const response = await supabase
@@ -35,10 +118,6 @@ const listarHistorialReciente = async (sesionChatId, limite = 10) => {
   }
   return supabase.from('mensajes_chat').select('emisor, mensaje, fecha_creacion').eq('sesion_chat_id', sesionChatId).order('fecha_creacion', { ascending: false }).limit(limite);
 };
-
-const crearSesion = (usuarioId) => IS_V2
-  ? supabase.from('sesiones_chat').insert({ usuario_id: usuarioId }).select('id').single()
-  : supabase.from('sesiones_chat').insert({ usuario_id: usuarioId }).select('id').single();
 
 const listarUltimaSesion = (usuarioId) => IS_V2
   ? supabase.from('sesiones_chat').select('id, creado_en').eq('usuario_id', usuarioId).order('creado_en', { ascending: false }).limit(1).maybeSingle()
@@ -81,4 +160,16 @@ const crearMensaje = ({ sesionChatId, emisor, mensaje, nivelRiesgo, usuarioId })
   return supabase.from('mensajes_chat').insert({ sesion_chat_id: sesionChatId, emisor, mensaje, nivel_riesgo: nivelRiesgo }).select().single();
 };
 
-module.exports = { postChat, listarHistorialReciente, crearSesion, listarUltimaSesion, listarMensajesSesion, buscarSesionActiva, crearMensaje };
+module.exports = {
+  postChat,
+  listarSesiones,
+  crearSesion,
+  buscarSesionUsuario,
+  actualizarTituloSesion,
+  cerrarSesion,
+  listarHistorialReciente,
+  listarUltimaSesion,
+  listarMensajesSesion,
+  buscarSesionActiva,
+  crearMensaje
+};

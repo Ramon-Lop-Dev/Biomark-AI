@@ -43,4 +43,18 @@ const validateQuery = (schema) => (req, res, next) => {
   next();
 };
 
-module.exports = { validate, validateQuery };
+const validateParams = (schema) => (req, res, next) => {
+  const result = schema.safeParse(req.params);
+
+  if (!result.success) {
+    const mensaje = result.error.issues
+      .map((issue) => `${issue.path.join('.') || 'params'}: ${issue.message}`)
+      .join('; ');
+    return next(new AppError(`Parámetros inválidos: ${mensaje}`, 400));
+  }
+
+  req.params = result.data;
+  next();
+};
+
+module.exports = { validate, validateQuery, validateParams };
