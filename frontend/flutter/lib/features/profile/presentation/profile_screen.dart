@@ -20,6 +20,7 @@ import 'package:flutter_biomark/features/community/data/invitations_api.dart';
 import 'package:flutter_biomark/features/community/presentation/role_tutorial_dialog.dart';
 import 'package:flutter_biomark/features/community/recommendations_management_screen.dart';
 import 'package:flutter_biomark/health_history.dart';
+
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -196,9 +197,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         try {
           mensaje = _mensajeError(response.body, mensaje);
         } catch (_) {}
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(mensaje), backgroundColor: Colors.red));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(mensaje), backgroundColor: Colors.red),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -258,127 +259,138 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
               children: [
-            _buildEncabezado(),
-            const SizedBox(height: 24),
-            _buildSeccion('Cuenta', [
-              _ItemPerfil(
-                icon: Icons.person_outline_rounded,
-                label: 'Mis datos de perfil y cuenta',
-                onTap: _abrirEditarPerfil,
-              ),
-              _ItemPerfil(
-                icon: Icons.lock_outline_rounded,
-                label: 'Seguridad y contraseña',
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) =>
-                          SeguridadScreen(correoUsuario: _correoUsuario),
+                _buildEncabezado(),
+                const SizedBox(height: 24),
+                if (AppConfig.mvpMode) ...[
+                  _buildSeccion('Funciones', [
+                    _ItemPerfil(
+                      icon: Icons.hourglass_empty_rounded,
+                      label:
+                          'Las demás funciones estarán disponibles próximamente',
                     ),
-                  );
-                },
-              ),
-              _ItemPerfil(
-                icon: Icons.assignment_outlined,
-                label: 'Historial médico y antecedentes (Encuesta)',
-                onTap: () async {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const AntecedentesScreen(),
+                  ]),
+                ] else ...[
+                  _buildSeccion('Cuenta', [
+                    _ItemPerfil(
+                      icon: Icons.person_outline_rounded,
+                      label: 'Mis datos de perfil y cuenta',
+                      onTap: _abrirEditarPerfil,
                     ),
-                  );
-                  if (mounted) await _cargarPerfil();
-                },
-              ),
-              _ItemPerfil(
-                icon: Icons.school_outlined,
-                label: 'Guía y Tutorial de la Aplicación',
-                onTap: () => RoleTutorialDialog.show(context),
-              ),
-              if (!AuthSession.instance.isPromoter &&
-                  !AuthSession.instance.isHealthWorker &&
-                  !AuthSession.instance.isAdmin)
-                _ItemPerfil(
-                  icon: Icons.vpn_key_rounded,
-                  label: 'Canjear código de acreditación',
-                  onTap: () => _showRedeemTokenDialog(context),
-                ),
-              if (AuthSession.instance.isPromoter ||
-                  AuthSession.instance.isHealthWorker ||
-                  AuthSession.instance.isAdmin)
-                _ItemPerfil(
-                  icon: Icons.verified_user_outlined,
-                  label: 'Pautas y Recomendaciones MINSA',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const RecommendationsManagementScreen(),
+                    _ItemPerfil(
+                      icon: Icons.lock_outline_rounded,
+                      label: 'Seguridad y contraseña',
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) =>
+                                SeguridadScreen(correoUsuario: _correoUsuario),
+                          ),
+                        );
+                      },
                     ),
-                  ),
-                ),
-            ]),
-            const SizedBox(height: 18),
-            _buildSeccion('Preferencias', [
-              _ItemPerfil(
-                icon: Icons.notifications_none_rounded,
-                label: 'Notificaciones',
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const NotificationsScreen(),
+                    _ItemPerfil(
+                      icon: Icons.assignment_outlined,
+                      label: 'Historial médico y antecedentes (Encuesta)',
+                      onTap: () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const AntecedentesScreen(),
+                          ),
+                        );
+                        if (mounted) await _cargarPerfil();
+                      },
                     ),
-                  );
-                },
-              ),
-              _ItemPerfil(
-                icon: Icons.privacy_tip_outlined,
-                label: 'Privacidad y datos médicos',
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const PrivacidadScreen(),
+                    _ItemPerfil(
+                      icon: Icons.school_outlined,
+                      label: 'Guía y Tutorial de la Aplicación',
+                      onTap: () => RoleTutorialDialog.show(context),
                     ),
-                  );
-                },
-              ),
-              _ItemPerfil(
-                icon: Icons.palette_rounded,
-                label: 'Aspecto de la app',
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const AparienciaScreen(),
+                    if (!AuthSession.instance.isPromoter &&
+                        !AuthSession.instance.isHealthWorker &&
+                        !AuthSession.instance.isAdmin)
+                      _ItemPerfil(
+                        icon: Icons.vpn_key_rounded,
+                        label: 'Canjear código de acreditación',
+                        onTap: () => _showRedeemTokenDialog(context),
+                      ),
+                    if (AuthSession.instance.isPromoter ||
+                        AuthSession.instance.isHealthWorker ||
+                        AuthSession.instance.isAdmin)
+                      _ItemPerfil(
+                        icon: Icons.verified_user_outlined,
+                        label: 'Pautas y Recomendaciones MINSA',
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                const RecommendationsManagementScreen(),
+                          ),
+                        ),
+                      ),
+                  ]),
+                  const SizedBox(height: 18),
+                  _buildSeccion('Preferencias', [
+                    _ItemPerfil(
+                      icon: Icons.notifications_none_rounded,
+                      label: 'Notificaciones',
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const NotificationsScreen(),
+                          ),
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
-            ]),
-            const SizedBox(height: 18),
-            _buildSeccion('Soporte', [
-              _ItemPerfil(
-                icon: Icons.help_outline_rounded,
-                label: 'Centro de ayuda',
-              ),
-              _ItemPerfil(
-                icon: Icons.info_outline_rounded,
-                label: 'Acerca de Biomark AI',
-              ),
-            ]),
-            const SizedBox(height: 28),
-            _buildBotonCerrarSesion(context),
-            const SizedBox(height: 12),
-            _buildBotonEliminarCuenta(context),
-          ],
+                    _ItemPerfil(
+                      icon: Icons.privacy_tip_outlined,
+                      label: 'Privacidad y datos médicos',
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const PrivacidadScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _ItemPerfil(
+                      icon: Icons.palette_rounded,
+                      label: 'Aspecto de la app',
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const AparienciaScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                  ]),
+                  const SizedBox(height: 18),
+                  _buildSeccion('Soporte', [
+                    _ItemPerfil(
+                      icon: Icons.help_outline_rounded,
+                      label: 'Centro de ayuda',
+                    ),
+                    _ItemPerfil(
+                      icon: Icons.info_outline_rounded,
+                      label: 'Acerca de Biomark AI',
+                    ),
+                  ]),
+                ],
+                const SizedBox(height: 28),
+                _buildBotonCerrarSesion(context),
+                const SizedBox(height: 12),
+                if (!AppConfig.mvpMode) _buildBotonEliminarCuenta(context),
+              ],
+            ),
+          ),
         ),
       ),
-    ),
-  ),
-);
+    );
   }
 
   Future<void> _abrirEditarPerfil() async {
@@ -417,7 +429,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _buildEncabezado() {
     return InkWell(
       borderRadius: BorderRadius.circular(24),
-      onTap: _abrirEditarPerfil,
+      onTap: AppConfig.mvpMode ? null : _abrirEditarPerfil,
       child: Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
@@ -607,8 +619,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             return Dialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 24,
+              ),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 460),
                 child: SingleChildScrollView(
@@ -625,16 +642,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             Container(
                               padding: const EdgeInsets.all(8),
                               decoration: BoxDecoration(
-                                color: BiomarkColors.blue.withValues(alpha: 0.12),
+                                color: BiomarkColors.blue.withValues(
+                                  alpha: 0.12,
+                                ),
                                 shape: BoxShape.circle,
                               ),
-                              child: const Icon(Icons.vpn_key_rounded, color: BiomarkColors.blue, size: 22),
+                              child: const Icon(
+                                Icons.vpn_key_rounded,
+                                color: BiomarkColors.blue,
+                                size: 22,
+                              ),
                             ),
                             const SizedBox(width: 10),
                             const Expanded(
                               child: Text(
                                 'Acreditación Oficial MINSA',
-                                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                ),
                                 softWrap: true,
                               ),
                             ),
@@ -648,14 +674,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           decoration: BoxDecoration(
                             color: BiomarkColors.blue.withValues(alpha: 0.08),
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: BiomarkColors.blue.withValues(alpha: 0.25)),
+                            border: Border.all(
+                              color: BiomarkColors.blue.withValues(alpha: 0.25),
+                            ),
                           ),
                           child: const Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Padding(
                                 padding: EdgeInsets.only(top: 2),
-                                child: Icon(Icons.verified_user_rounded, color: BiomarkColors.blue, size: 18),
+                                child: Icon(
+                                  Icons.verified_user_rounded,
+                                  color: BiomarkColors.blue,
+                                  size: 18,
+                                ),
                               ),
                               SizedBox(width: 10),
                               Expanded(
@@ -706,13 +738,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             children: [
                               Padding(
                                 padding: EdgeInsets.only(top: 2),
-                                child: Icon(Icons.info_outline_rounded, size: 16, color: Colors.grey),
+                                child: Icon(
+                                  Icons.info_outline_rounded,
+                                  size: 16,
+                                  color: Colors.grey,
+                                ),
                               ),
                               SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   '¿No tienes código? Si eres líder comunitario o profesional sanitario, acércate a la Dirección de tu Centro de Salud más cercano para tu registro oficial.',
-                                  style: TextStyle(fontSize: 11.5, color: Colors.grey, height: 1.35),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: Colors.grey,
+                                    height: 1.35,
+                                  ),
                                   softWrap: true,
                                 ),
                               ),
@@ -730,12 +770,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                             child: Row(
                               children: [
-                                const Icon(Icons.error_outline_rounded, color: Colors.red, size: 18),
+                                const Icon(
+                                  Icons.error_outline_rounded,
+                                  color: Colors.red,
+                                  size: 18,
+                                ),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
                                     errorMsg!,
-                                    style: const TextStyle(fontSize: 12, color: Colors.red),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.red,
+                                    ),
                                     softWrap: true,
                                   ),
                                 ),
@@ -751,7 +798,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
                             TextButton(
-                              onPressed: redeeming ? null : () => Navigator.pop(ctx),
+                              onPressed: redeeming
+                                  ? null
+                                  : () => Navigator.pop(ctx),
                               child: const Text('Cancelar'),
                             ),
                             const SizedBox(width: 10),
@@ -759,14 +808,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               onPressed: redeeming
                                   ? null
                                   : () async {
-                                      if (!formKey.currentState!.validate()) return;
+                                      if (!formKey.currentState!.validate()) {
+                                        return;
+                                      }
                                       setDialogState(() {
                                         redeeming = true;
                                         errorMsg = null;
                                       });
                                       try {
                                         final api = InvitationsApi();
-                                        final redeemResult = await api.redeemInvitation(codeCtrl.text.trim());
+                                        final redeemResult = await api
+                                            .redeemInvitation(
+                                              codeCtrl.text.trim(),
+                                            );
                                         api.dispose();
                                         if (!ctx.mounted) return;
                                         Navigator.pop(ctx, redeemResult);
@@ -774,14 +828,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                         if (!ctx.mounted) return;
                                         setDialogState(() {
                                           redeeming = false;
-                                          errorMsg = '$e'.replaceAll('Exception: ', '');
+                                          errorMsg = '$e'.replaceAll(
+                                            'Exception: ',
+                                            '',
+                                          );
                                         });
                                       }
                                     },
                               style: FilledButton.styleFrom(
                                 backgroundColor: BiomarkColors.green,
                               ),
-                              child: Text(redeeming ? 'Canjeando...' : 'Canjear Acreditación'),
+                              child: Text(
+                                redeeming
+                                    ? 'Canjeando...'
+                                    : 'Canjear Acreditación',
+                              ),
                             ),
                           ],
                         ),
@@ -798,7 +859,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     if (res != null && mounted) {
       final role = (res['rol'] as String?) ?? 'PROMOTOR';
-      final centerName = (res['centro_salud_nombre'] as String?) ?? 'Centro de Salud MINSA';
+      final centerName =
+          (res['centro_salud_nombre'] as String?) ?? 'Centro de Salud MINSA';
       final centerId = (res['centro_salud_id'] as String?) ?? '';
 
       await AuthSession.instance.updateRoleAndCenter(
@@ -815,10 +877,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
           title: const Row(
             children: [
-              Icon(Icons.verified_rounded, color: BiomarkColors.green, size: 26),
+              Icon(
+                Icons.verified_rounded,
+                color: BiomarkColors.green,
+                size: 26,
+              ),
               SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -841,7 +909,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const SizedBox(height: 12),
               const Text(
                 'Tus herramientas territoriales y permisos de vigilancia sanitaria ya están listos en la aplicación.',
-                style: TextStyle(fontSize: 12.5, color: Colors.grey, height: 1.35),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: Colors.grey,
+                  height: 1.35,
+                ),
                 softWrap: true,
               ),
             ],
@@ -896,14 +968,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _buildBotonEliminarCuenta(BuildContext context) {
     return Center(
       child: TextButton.icon(
-        onPressed: _eliminandoCuenta ? null : () => _confirmarEliminarCuenta(context),
+        onPressed: _eliminandoCuenta
+            ? null
+            : () => _confirmarEliminarCuenta(context),
         icon: const Icon(
           Icons.delete_forever_rounded,
           color: Colors.redAccent,
           size: 18,
         ),
         label: Text(
-          _eliminandoCuenta ? 'Eliminando cuenta...' : 'Eliminar mi cuenta y perfil',
+          _eliminandoCuenta
+              ? 'Eliminando cuenta...'
+              : 'Eliminar mi cuenta y perfil',
           style: const TextStyle(
             color: Colors.redAccent,
             fontWeight: FontWeight.w600,
@@ -918,7 +994,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final confirmed = await BiomarkDialog.showConfirm(
       context,
       title: '¿Eliminar tu cuenta y perfil?',
-      message: 'Esta acción es permanente e irreversible. Se darán de baja definitivamente '
+      message:
+          'Esta acción es permanente e irreversible. Se darán de baja definitivamente '
           'tus credenciales de acceso, tu perfil, tus antecedentes médicos y '
           'todo tu historial en Biomark AI. No se puede deshacer.',
       confirmLabel: 'Eliminar definitivamente',

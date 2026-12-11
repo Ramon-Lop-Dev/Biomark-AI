@@ -168,12 +168,29 @@ cp deploy/backend.env.example deploy/backend.env
 cp deploy/ai-service.env.example deploy/ai-service.env
 ```
 
-### Ejecución en Entorno Local con Docker
-Para iniciar todos los servicios auxiliares (backend, proxy y automatizaciones):
+### Ejecución local MVP (sin VPS)
+El perfil local inicia únicamente el backend y el AI Service; Flutter se ejecuta por separado. La autenticación, los datos GIS y el bucket de documentos siguen conectándose a Supabase según las credenciales configuradas. La clave de OpenAI permanece solo en el entorno del AI Service.
 
 ```bash
-docker compose --env-file deploy/.env up -d --build
+# Prepara los archivos locales ignorados por Git y completa las credenciales.
+cp deploy/.env.example deploy/.env
+cp deploy/backend.env.example deploy/backend.env
+cp deploy/ai-service.env.example deploy/ai-service.env
+
+# Inicia solo API + AI; no inicia nginx ni n8n.
+docker compose --env-file deploy/.env -f docker-compose.yml -f docker-compose.local.yml up -d --build backend ai-service
+
+# En otra terminal:
+cd frontend/flutter
+flutter pub get
+flutter run -d chrome --dart-define=BIOMARK_API_URL=http://localhost:3000 --dart-define=BIOMARK_MVP_MODE=true
 ```
+
+En modo local, `deploy/.env` debe contener las credenciales del proyecto Supabase de la aplicación (URL, `service_role` y `anon`); ese proyecto alimenta login/registro, GIS y los datos del backend. `deploy/ai-service.env` apunta al proyecto/bucket separado con los documentos RAG MINSA y contiene la clave OpenAI. `AI_SERVICE_INTERNAL_KEY` debe coincidir entre `deploy/backend.env` y `deploy/ai-service.env`. El perfil local selecciona OpenAI sin cambiar el proveedor Hugging Face usado por los despliegues VPS. Si Flutter corre en un teléfono físico, cambia `localhost` por la IP local del computador.
+
+El RAG sincroniza PDF desde el bucket Storage configurado y recorre subcarpetas. No lee automáticamente tablas SQL. El inicio de la primera indexación puede tardar según el tamaño de los documentos y del equipo.
+
+Para recuperar las pantallas anteriores en Flutter: `--dart-define=BIOMARK_MVP_MODE=false`. Los archivos Compose de Azure y Contabo continúan disponibles y no se modifican.
 
 ### Ejecución de la Aplicación Flutter
 Para ejecutar la aplicación en un emulador, dispositivo físico o navegador web:

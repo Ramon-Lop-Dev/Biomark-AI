@@ -1,3 +1,4 @@
+const { IS_V2 } = require('../../config/databaseSchema');
 // Coordina autenticación, perfiles, sesiones y auditoría.
 const authRepo = require('./auth.repository');
 const AppError = require('../../utils/AppError');
@@ -88,20 +89,29 @@ const loginUser = async (email, password) => {
   const { data: usuario, error: usuarioError } = await authRepo.findUsuarioByAuthId(data.user.id);
   if (usuarioError || !usuario) throw new AppError('No se pudo cargar el perfil de la cuenta', 500);
 
-  const { data: perfil } = await supabase
-    .from('perfiles')
-    .select('nombre_completo')
-    .eq('usuario_id', usuario.id)
-    .maybeSingle();
-
-  const nombreCompleto = perfil?.nombre_completo || data.user?.user_metadata?.full_name || correoNormalizado.split('@')[0];
+  let nombreCompleto;
+  if (IS_V2) {
+    const { data: perfil } = await supabase
+      .from('perfiles')
+      .select('nombre_visible')
+      .eq('usuario_id', data.user.id)
+      .maybeSingle();
+    nombreCompleto = perfil?.nombre_visible || data.user?.user_metadata?.full_name || correoNormalizado.split('@')[0];
+  } else {
+    const { data: perfil } = await supabase
+      .from('perfiles')
+      .select('nombre_completo')
+      .eq('usuario_id', usuario.id)
+      .maybeSingle();
+    nombreCompleto = perfil?.nombre_completo || data.user?.user_metadata?.full_name || correoNormalizado.split('@')[0];
+  }
 
   return {
     token: data.session.access_token,
     refresh_token: data.session.refresh_token,
     expires_in: data.session.expires_in || 3600,
-    rol: usuario.rol,
-    email: usuario.correo,
+    rol: IS_V2 ? 'USUARIO' : usuario.rol,
+    email: IS_V2 ? (data.user.email || correoNormalizado) : usuario.correo,
     nombre_completo: nombreCompleto,
     centro_salud_id: usuario.centro_salud_id || null
   };
@@ -181,8 +191,8 @@ const loginWithGoogle = async (idToken, accessToken, fullNameFallback) => {
     refresh_token: data.session.refresh_token,
     expires_in: data.session.expires_in || 3600,
     is_new_user: esNuevo,
-    rol: usuario.rol,
-    email: usuario.correo,
+    rol: IS_V2 ? 'USUARIO' : usuario.rol,
+    email: IS_V2 ? (data.user.email || correoNormalizado) : usuario.correo,
     nombre_completo: nombreFinal,
     centro_salud_id: usuario.centro_salud_id || null
   };

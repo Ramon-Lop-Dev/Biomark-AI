@@ -13,14 +13,22 @@ import base64
 import json
 import os
 import tempfile
+import threading
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import Response
 from supabase import create_client, Client
 
-from config import AI_SERVICE_INTERNAL_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, DEVICE
+from config import (
+    AI_PROVIDER,
+    AI_SERVICE_INTERNAL_KEY,
+    DEVICE,
+    GIS_SUPABASE_SERVICE_ROLE_KEY,
+    GIS_SUPABASE_URL,
+    SUPABASE_SERVICE_ROLE_KEY,
+    SUPABASE_URL,
+)
 from rag.retriever import RagRetriever
-from inference.model_loader import get_model_and_tokenizer
 from inference.generator import TextGenerator
 from inference.service import ClinicalService
 from voice.asr import ASRService
@@ -33,14 +41,27 @@ app = FastAPI(title="Biomark AI - Production Engine")
 
 # --- Supabase ---
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+gis_supabase: Client = create_client(
+    GIS_SUPABASE_URL, GIS_SUPABASE_SERVICE_ROLE_KEY
+)
 
 # --- RAG ---
 retriever = RagRetriever(supabase)
-retriever.sincronizar_y_indexar_bucket()
+rag_thread = threading.Thread(
+    target=retriever.sincronizar_y_indexar_bucket,
+    name="biomark-rag-sync",
+    daemon=True,
+)
+rag_thread.start()
 
-# --- Modelo principal + generador + servicio clínico compartido ---
-model, tokenizer = get_model_and_tokenizer()
-generator = TextGenerator(model, tokenizer)
+# --- Proveedor principal + generador + servicio clínico compartido ---
+if AI_PROVIDER == "huggingface":
+    from inference.model_loader import get_model_and_tokenizer
+
+    model, tokenizer = get_model_and_tokenizer()
+else:
+    model, tokenizer = None, None
+generator = TextGenerator(model, tokenizer, provider=AI_PROVIDER)
 clinical_service = ClinicalService(retriever, generator)
 
 # --- Voz y visión (cada uno tolera fallar sin tumbar el resto del servicio) ---
@@ -49,7 +70,7 @@ tts_service = TTSService()
 vision_service = VisionService()
 
 # --- GIS: recomendación de centro de salud real, solo para /chat por ahora ---
-locator = HealthCenterLocator(supabase)
+locator = HealthCenterLocator(gis_supabase)
 
 
 def verificar_clave(x_internal_key: str) -> None:
@@ -65,7 +86,8 @@ async def health_check():
         "status": "ok",
         "service": "Biomark AI Engine",
         "device": DEVICE,
-        "llm": model is not None,
+        "llm": generator.disponible,
+        "rag": retriever.get_stats(),
         "asr": asr_service.disponible,
         "tts": tts_service.disponible,
         "vision_piel": vision_service.get("piel").disponible,
@@ -242,6 +264,39 @@ def vision_endpoint(tipo: str, archivo: UploadFile = File(...), x_internal_key: 
             status_code=400,
             detail=f"El parámetro 'tipo' debe ser uno de: {', '.join(tipos_validos)}",
         )
+
+    if AI_PROVIDER == "openai":
+        mime_type = archivo.content_type or ""
+        if mime_type not in {"image/jpeg", "image/png", "image/webp", "image/gif"}:
+            raise HTTPException(status_code=415, detail="Usa una imagen JPG, PNG, WEBP o GIF.")
+        image_bytes = archivo.file.read()
+        if not image_bytes:
+            raise HTTPException(status_code=400, detail="La imagen está vacía.")
+        if len(image_bytes) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="La imagen no debe superar 10 MB.")
+
+        prompt = (
+            f"El usuario comparte una imagen para orientación preventiva sobre {tipo}. "
+            "Describe únicamente lo que se observa de forma prudente; no diagnostiques, "
+            "no indiques tratamientos ni medicamentos, y aclara las limitaciones de una "
+            "imagen. No adivines texto ilegible. Si no puede interpretarse con seguridad, "
+            "dilo y recomienda consultar a un profesional de salud."
+        )
+        image_data_url = (
+            f"data:{mime_type};base64,{base64.b64encode(image_bytes).decode('utf-8')}"
+        )
+        respuesta, risk_level, fuentes = clinical_service.responder(
+            prompt,
+            image_data_url=image_data_url,
+        )
+        return {
+            "tipo_analisis": tipo,
+            "condicion_detectada": "Orientación visual no diagnóstica",
+            "confidence_percentage": None,
+            "biomark_recommendation": respuesta,
+            "risk_level": risk_level,
+            "sources": fuentes,
+        }
 
     # Flujo de orientación clínica para recetas médicas y exámenes de laboratorio
     # Guardrails: NUNCA prescribir, explicar en lenguaje sencillo y referir obligatoriamente al MINSA

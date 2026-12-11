@@ -1,4 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Permite que el APK de debug consulte el backend HTTP local del computador.
+         Producción debe usar HTTPS; no agregar usesCleartextTraffic al release. -->
+    <application android:usesCleartextTraffic="true">
+        <!-- Shared debug manifest; no activity declarations are needed here. -->
+    </application>
+
     <!-- The INTERNET permission is required for development. Specifically,
          the Flutter tool needs it to communicate with the running application
          to allow setting breakpoints, to provide hot reload, etc.

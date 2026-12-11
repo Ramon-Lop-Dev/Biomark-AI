@@ -1,3 +1,4 @@
+const { IS_V2 } = require('../../config/databaseSchema');
 // Ejecuta operaciones de autenticación y persistencia de usuarios.
 const supabase = require('../../config/supabase');       // service_role: solo para tablas de dominio
 const supabaseAuth = require('../../config/supabaseAuth'); // anon: solo para operaciones de Supabase Auth
@@ -58,20 +59,38 @@ const deleteAuthUser = (authUserId) => supabase.auth.admin.deleteUser(authUserId
 
 // --- Tablas de dominio (siempre con el cliente service_role) ---
 
-const findUsuarioByAuthId = (authId) =>
-  supabase.from('usuarios').select('*').eq('auth_id', authId).maybeSingle();
+const findUsuarioByAuthId = async (authId) => {
+  if (IS_V2) {
+    const { data, error } = await supabase
+      .from('perfiles')
+      .select('usuario_id, nombre_visible')
+      .eq('usuario_id', authId)
+      .maybeSingle();
+    return {
+      data: data ? { id: authId, rol: 'USUARIO', activo: true, correo: null, centro_salud_id: null } : null,
+      error,
+    };
+  }
+  return supabase.from('usuarios').select('*').eq('auth_id', authId).maybeSingle();
+};
 
-const findUsuarioByEmail = (correo) =>
-  supabase.from('usuarios').select('*').ilike('correo', correo.trim()).maybeSingle();
+const findUsuarioByEmail = (correo) => {
+  if (IS_V2) return Promise.resolve({ data: null, error: null });
+  return supabase.from('usuarios').select('*').ilike('correo', correo.trim()).maybeSingle();
+};
 
 const actualizarAuthId = (usuarioId, authId) =>
   supabase.from('usuarios').update({ auth_id: authId, fecha_actualizacion: new Date().toISOString() }).eq('id', usuarioId).select().single();
 
-const createUsuario = (authId, correo) =>
-  supabase.from('usuarios').insert({ auth_id: authId, correo }).select().single();
+const createUsuario = (authId, correo) => {
+  if (IS_V2) return Promise.resolve({ data: { id: authId, correo, rol: 'USUARIO', activo: true, centro_salud_id: null }, error: null });
+  return supabase.from('usuarios').insert({ auth_id: authId, correo }).select().single();
+};
 
-const createPerfil = (usuarioId, nombreCompleto) =>
-  supabase.from('perfiles').insert({ usuario_id: usuarioId, nombre_completo: nombreCompleto });
+const createPerfil = (usuarioId, nombreCompleto) => {
+  if (IS_V2) return supabase.from('perfiles').upsert({ usuario_id: usuarioId, nombre_visible: nombreCompleto }, { onConflict: 'usuario_id' });
+  return supabase.from('perfiles').insert({ usuario_id: usuarioId, nombre_completo: nombreCompleto });
+};
 
 const createRoleRequest = (usuarioId, role) =>
   supabase.from('solicitudes_roles').insert({ usuario_id: usuarioId, rol_solicitado: role }).select().single();
@@ -99,8 +118,10 @@ const reviewRoleRequest = (requestId, reviewerId, estado) =>
 
 // Usado únicamente para revertir un insert en "usuarios" cuando el insert
 // subsecuente en "perfiles" falla (ver auth.service.js: aprovisionarUsuario).
-const eliminarUsuario = (usuarioId) =>
-  supabase.from('usuarios').delete().eq('id', usuarioId);
+const eliminarUsuario = (usuarioId) => {
+  if (IS_V2) return supabase.from('perfiles').delete().eq('usuario_id', usuarioId);
+  return supabase.from('usuarios').delete().eq('id', usuarioId);
+};
 
 module.exports = {
   signUpWithPassword,

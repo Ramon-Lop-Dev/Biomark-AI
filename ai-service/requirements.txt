@@ -15,6 +15,7 @@ sentence-transformers>=3.1.1
 chromadb>=0.5.5
 pypdf==4.3.1
 supabase==2.8.0
+openai>=1.50.0,<2.0.0
 
 # Voz: ASR (Whisper) y TTS (VITS)
 scipy>=1.11.0

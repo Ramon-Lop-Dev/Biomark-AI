@@ -1,0 +1,23 @@
+# Perfil de desarrollo sin VPS: solo expone API y motor AI para Flutter local.
+# El compose base de Azure/Contabo permanece sin cambios para despliegues VPS.
+services:
+  backend:
+    ports:
+      - "3000:3000"
+    environment:
+      AI_SERVICE_URL: http://ai-service:8000
+      NODE_ENV: development
+      SUPABASE_URL: ${SUPABASE_URL:?Set the application Supabase URL in deploy/.env}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?Set the application service role key in deploy/.env}
+      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?Set the application anon key in deploy/.env}
+
+  ai-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.ai-service.local
+    ports:
+      - "8000:8000"
+    environment:
+      AI_PROVIDER: openai
+      GIS_SUPABASE_URL: ${SUPABASE_URL:?Set the application Supabase URL in deploy/.env}
+      GIS_SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?Set the application service role key in deploy/.env}

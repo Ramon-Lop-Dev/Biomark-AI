@@ -49,6 +49,7 @@ const transcribirYResponder = async (usuarioId, file, sessionId) => {
     // Service, a diferencia de chat.service.js, porque la transcripción
     // solo existe después de la respuesta del AI Service).
     const { error: errorMsgUsuario } = await chatRepo.crearMensaje({
+      usuarioId,
       sesionChatId: sesionId,
       emisor: 'USUARIO',
       mensaje: transcription,
@@ -60,6 +61,7 @@ const transcribirYResponder = async (usuarioId, file, sessionId) => {
     }
 
     const { data: mensajeAsistente, error: errorMsgAsistente } = await chatRepo.crearMensaje({
+      usuarioId,
       sesionChatId: sesionId,
       emisor: 'ASISTENTE',
       mensaje: reply,

@@ -48,7 +48,10 @@ app.get('/health', (req, res) => {
 app.get('/ready', async (req, res) => {
     const supabase = require('./config/supabase');
     const aiServiceUrl = process.env.AI_SERVICE_URL;
-    const { error } = await supabase.from('usuarios').select('id').limit(1);
+    const { IS_V2 } = require('./config/databaseSchema');
+    const tableCheck = IS_V2 ? 'perfiles' : 'usuarios';
+    const columnCheck = IS_V2 ? 'usuario_id' : 'id';
+    const { error } = await supabase.from(tableCheck).select(columnCheck).limit(1);
     const ready = !error && Boolean(aiServiceUrl);
     return res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'not_ready', supabase: !error, ai_service_configured: Boolean(aiServiceUrl) });
 });

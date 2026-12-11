@@ -1,7 +1,43 @@
+const { IS_V2 } = require('../../config/databaseSchema');
 // Construye contexto clínico minimizado cuando existe consentimiento.
 const supabase = require('../../config/supabase');
 
+const obtenerContextoClinicoV2 = async (usuarioId) => {
+  try {
+    const { data: consent, error } = await supabase
+      .from('consentimientos')
+      .select('finalidad, aceptado')
+      .eq('usuario_id', usuarioId)
+      .eq('finalidad', 'orientacion')
+      .eq('aceptado', true)
+      .limit(1)
+      .maybeSingle();
+    if (error || !consent) return null;
+
+    const [perfilRes, contextoRes] = await Promise.all([
+      supabase.from('perfiles').select('usuario_id, nombre_visible').eq('usuario_id', usuarioId).maybeSingle(),
+      supabase.from('contextos_medicos').select('fecha_nacimiento, alergias, medicamentos, antecedentes, embarazo').eq('usuario_id', usuarioId).maybeSingle(),
+    ]);
+
+    const contexto = contextoRes.data || {};
+    return {
+      perfil: { nombre_visible: perfilRes.data?.nombre_visible || null, fecha_nacimiento: contexto.fecha_nacimiento || null },
+      alergias: contexto.alergias ? [{ alergeno: contexto.alergias, severidad: 'NO_ESPECIFICADA' }] : [],
+      medicamentos: contexto.medicamentos ? [{ nombre_medicamento: contexto.medicamentos }] : [],
+      historial: [],
+      antecedentes_familiares: contexto.antecedentes ? [{ nombre_condicion: contexto.antecedentes }] : [],
+      vacunas: [],
+      sintomas: [],
+      seguimiento: [],
+    };
+  } catch (error) {
+    console.error('[MedicalContext] Error en esquema v2:', error.message);
+    return null;
+  }
+};
+
 const obtenerContextoClinico = async (usuarioId) => {
+    if (IS_V2) return obtenerContextoClinicoV2(usuarioId);
     try {
         // 1. Verificar consentimiento explícito
         const { data: consent, error: consentError } = await supabase

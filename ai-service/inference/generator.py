@@ -2,7 +2,14 @@ import re
 from datetime import date, datetime
 from typing import Optional
 
-from config import DEVICE, PERSONA_BIOMARK
+from config import (
+    AI_PROVIDER,
+    DEVICE,
+    OPENAI_API_KEY,
+    OPENAI_CHAT_MODEL,
+    OPENAI_MAX_OUTPUT_TOKENS,
+    PERSONA_BIOMARK,
+)
 
 _MARCADORES_NUEVO_TURNO = [
     r"\n?\s*Paciente\s*:",
@@ -126,9 +133,21 @@ def _formatear_contexto_medico(medical_context) -> str:
 
 
 class TextGenerator:
-    def __init__(self, model, tokenizer):
+    def __init__(self, model, tokenizer, provider: str = AI_PROVIDER, openai_client=None):
         self.model = model
         self.tokenizer = tokenizer
+        self.provider = provider
+        self.openai_client = openai_client
+        if self.provider == "openai" and self.openai_client is None and OPENAI_API_KEY:
+            from openai import OpenAI
+
+            self.openai_client = OpenAI(api_key=OPENAI_API_KEY)
+
+    @property
+    def disponible(self) -> bool:
+        if self.provider == "openai":
+            return self.openai_client is not None
+        return self.model is not None and self.tokenizer is not None
 
     def _construir_prompt(
         self,
@@ -153,8 +172,10 @@ class TextGenerator:
             "Explica de forma clara, didáctica y objetiva la definición, causas conocidas y síntomas típicos "
             "según lineamientos médicos y del MINSA. No asumas que la persona lo padece ni fuerces estructura de triaje.\n"
             "4. DESCRIPCIÓN DE SÍNTOMAS: Explica qué condiciones o causas probables suelen asociarse a esos síntomas "
-            "en tono condicional ('podría deberse a', 'suele asociarse a'), indica medidas generales de cuidado "
-            "(hidratación, reposo) y destaca las señales de alarma para acudir de urgencia a un centro de salud.\n"
+            "en tono condicional ('podría deberse a', 'suele asociarse a'), destaca las señales de alarma y "
+            "recomienda medidas generales seguras. Si faltan datos importantes, realiza una entrevista breve: "
+            "pregunta una sola cosa por turno (por ejemplo, desde cuándo, intensidad o síntomas acompañantes), "
+            "espera la respuesta y usa el historial para no repetir preguntas. No inventes datos ni des un diagnóstico.\n"
             "5. SEGUIMIENTO DE EVOLUCIÓN (estados MEJORO, IGUAL, EMPEORO, NO_SEGURO): Valora la evolución en base al historial. "
             "Si mejoró, refuerza el autocuidado; si empeoró o no está seguro, aconseja valoración presencial pronta. "
             "Si el paciente menciona cómo van sus molestias o cambios respecto a días anteriores, "
@@ -219,7 +240,37 @@ class TextGenerator:
         contexto_rag: Optional[str],
         medical_context=None,
         conversation_history=None,
+        image_data_url=None,
     ) -> str:
+        if self.provider == "openai":
+            if self.openai_client is None:
+                raise RuntimeError("OPENAI_API_KEY no está configurada para el servicio de IA.")
+            prompt = self._construir_prompt(
+                mensaje_usuario,
+                contexto_rag,
+                medical_context,
+                conversation_history,
+            )
+            user_content = [{"type": "text", "text": mensaje_usuario}]
+            if image_data_url:
+                user_content.append({
+                    "type": "image_url",
+                    "image_url": {"url": image_data_url, "detail": "low"},
+                })
+            response = self.openai_client.chat.completions.create(
+                model=OPENAI_CHAT_MODEL,
+                messages=[
+                    {"role": "system", "content": prompt},
+                    {"role": "user", "content": user_content},
+                ],
+                max_tokens=OPENAI_MAX_OUTPUT_TOKENS,
+                temperature=0.2,
+            )
+            answer = response.choices[0].message.content
+            if not answer or not answer.strip():
+                raise RuntimeError("OpenAI devolvió una respuesta vacía.")
+            return answer.strip()
+
         if self.model is None or self.tokenizer is None:
             contexto_preview = contexto_rag[:200] if contexto_rag else "ninguno"
             return (
